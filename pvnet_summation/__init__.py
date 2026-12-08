@@ -1,1 +1,1 @@
-"""PVNet_summation"""
+"""pvnet-summation"""

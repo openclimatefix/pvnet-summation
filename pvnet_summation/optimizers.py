@@ -138,7 +138,7 @@ class EmbAdamWReduceLROnPlateau(AbstractOptimizer):
         )
         sch = {
             "scheduler": sch,
-            "monitor": "quantile_loss/val" if model.use_quantile_regression else "MAE/val",
+            "monitor": "quantile_loss/val",
         }
         return [opt], [sch]
 
@@ -194,7 +194,7 @@ class AdamWReduceLROnPlateau(AbstractOptimizer):
                 patience=self.patience,
                 threshold=self.threshold,
             ),
-            "monitor": "quantile_loss/val" if model.use_quantile_regression else "MAE/val",
+            "monitor": "quantile_loss/val",
         }
 
         return [opt], [sch]
@@ -213,6 +213,6 @@ class AdamWReduceLROnPlateau(AbstractOptimizer):
             )
             sch = {
                 "scheduler": sch,
-                "monitor": "quantile_loss/val" if model.use_quantile_regression else "MAE/val",
+                "monitor": "quantile_loss/val",
             }
             return [opt], [sch]

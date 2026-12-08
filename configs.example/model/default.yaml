@@ -11,11 +11,11 @@ model:
   #--------------------------------------------
 
   output_network:
-    _target_: pvnet.models.late_fusion.linear_networks.networks.ResFCNet
+    _target_: pvnet.models.late_fusion.output_networks.ResidualLinearNetwork
     _partial_: True
     fc_hidden_features: 128
     n_res_blocks: 2
-    res_block_layers: 2
+    n_res_block_layers: 2
     dropout_frac: 0.1
 
   predict_difference_from_sum: True

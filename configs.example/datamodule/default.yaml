@@ -6,11 +6,15 @@ data_source_paths:
         - PLACESHOLDER_PART2.zarr
     # The NWP data needed to be listed by provider
     nwp:
-        ukv: PLACESHOLDER.zarr
-        ecmwf:
+        mo_ukv: PLACESHOLDER.zarr
+        ecmwf_ifs:
             - PLACESHOLDER_PART1.zarr
             - PLACESHOLDER_PART2.zarr
-        cloudcasting: PLACESHOLDER.zarr
+        ocf_cloudcasting: PLACESHOLDER.zarr
+
+# A locations CSV containing only the national location. Its generation must be in the generation
+# data above, and its coordinates are used for the solar position
+national_location_csv_path: PLACEHOLDER.csv
 
 batch_size: 32
 num_workers: 20

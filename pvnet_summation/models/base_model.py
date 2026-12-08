@@ -14,17 +14,17 @@ from huggingface_hub import ModelCard, ModelCardData, snapshot_download
 from huggingface_hub.hf_api import HfApi
 from safetensors.torch import load_file, save_file
 
+from pvnet_summation.types import SumTensorBatch
 from pvnet_summation.utils import (
     DATAMODULE_CONFIG_NAME,
     FULL_CONFIG_NAME,
     MODEL_CARD_NAME,
     MODEL_CONFIG_NAME,
+    NATIONAL_LOCATION_NAME,
     PYTORCH_WEIGHTS_NAME,
 )
 
 logger = logging.getLogger(__name__)
-
-type SumTensorBatch = dict[str, torch.Tensor]
 
 
 def santize_datamodule(config: dict) -> dict:
@@ -103,23 +103,14 @@ class HuggingfaceMixin:
     ) -> "BaseModel":
         """Load Pytorch pretrained weights and return the loaded model."""
 
-        if os.path.isdir(model_id):
-            print("Loading model from local directory")
-            model_file = f"{model_id}/{PYTORCH_WEIGHTS_NAME}"
-            config_file = f"{model_id}/{MODEL_CONFIG_NAME}"
-        else:
-            print("Loading model from huggingface repo")
-
-            model_file, config_file = download_from_hf(
-                repo_id=model_id,
-                filename=[PYTORCH_WEIGHTS_NAME, MODEL_CONFIG_NAME],
-                revision=revision,
-                cache_dir=cache_dir,
-                force_download=force_download,
-                max_retries=5,
-                wait_time=10,
-                token=token,
-            )
+        model_file, config_file = cls.get_model_files(
+            model_id,
+            revision,
+            [PYTORCH_WEIGHTS_NAME, MODEL_CONFIG_NAME],
+            cache_dir=cache_dir,
+            force_download=force_download,
+            token=token,
+        )
 
         with open(config_file, "r") as f:
             model = hydra.utils.instantiate(yaml.safe_load(f))
@@ -131,32 +122,42 @@ class HuggingfaceMixin:
         return model
     
     @classmethod
-    def get_datamodule_config(
+    def get_model_files(
         cls,
         model_id: str,
         revision: str,
+        filenames: list[str],
         cache_dir: str | None = None,
         force_download: bool = False,
         token: bool | str | None = None,
-    ) -> str:
-        """Load data config file."""
-        if os.path.isdir(model_id):
-            print("Loading datamodule config from local directory")
-            datamodule_config_file = os.path.join(model_id, DATAMODULE_CONFIG_NAME)
-        else:
-            print("Loading datamodule config from huggingface repo")
-            datamodule_config_file = download_from_hf(
-                repo_id=model_id,
-                filename=DATAMODULE_CONFIG_NAME,
-                revision=revision,
-                cache_dir=cache_dir,
-                force_download=force_download,
-                max_retries=5,
-                wait_time=10,
-                token=token,
-            )
+    ) -> list[str]:
+        """Get local paths to files saved with a model, downloading them if needed.
 
-        return datamodule_config_file
+        Args:
+            model_id: A local model directory, or a HuggingFace repo ID.
+            revision: The HuggingFace revision. Unused for a local directory.
+            filenames: Names of the files to get, such as `DATAMODULE_CONFIG_NAME` or
+                `NATIONAL_LOCATION_NAME`.
+            cache_dir: HuggingFace cache directory.
+            force_download: Whether to force a new download.
+            token: HuggingFace authentication token. See `download_from_hf`.
+
+        Returns:
+            The local paths of the files, in the same order as `filenames`.
+        """
+        if os.path.isdir(model_id):
+            return [os.path.join(model_id, filename) for filename in filenames]
+
+        return download_from_hf(
+            repo_id=model_id,
+            filename=filenames,
+            revision=revision,
+            cache_dir=cache_dir,
+            force_download=force_download,
+            max_retries=5,
+            wait_time=10,
+            token=token,
+        )
 
     def _save_model_weights(self, save_directory: str) -> None:
         """Save weights from a Pytorch model to a local directory."""
@@ -169,7 +170,8 @@ class HuggingfaceMixin:
         wandb_repo: str,
         wandb_id: str,
         card_template_path: str,
-        datamodule_config_path,
+        datamodule_config_path: str,
+        national_location_path: str,
         experiment_config_path: str | None = None,
         hf_repo_id: str | None = None,
         push_to_hub: bool = False,
@@ -185,6 +187,8 @@ class HuggingfaceMixin:
             wandb_id: Identifier of the model on wandb.
             datamodule_config_path:
                 The path to the datamodule config.
+            national_location_path: The path to the locations CSV containing only the national
+                location.
             card_template_path: Path to the HuggingFace model card template. Defaults to card in
                 PVNet library if set to None.
             experiment_config_path:
@@ -215,7 +219,9 @@ class HuggingfaceMixin:
 
         with open(save_directory / DATAMODULE_CONFIG_NAME, "w") as outfile:
             yaml.dump(datamodule_config, outfile, sort_keys=False, default_flow_style=False)
-        
+
+        shutil.copyfile(national_location_path, save_directory / NATIONAL_LOCATION_NAME)
+
         # Save the full experimental config
         if experiment_config_path is not None:
             shutil.copyfile(experiment_config_path, save_directory / FULL_CONFIG_NAME)
@@ -272,7 +278,7 @@ class HuggingfaceMixin:
         wandb_link = f" - [{link}]({link})\n"
 
         # Find package versions for OCF packages
-        packages_to_display = ["pvnet_summation", "ocf-data-sampler"]
+        packages_to_display = ["pvnet-summation", "ocf-data-sampler"]
         packages_and_versions = {package: version(package) for package in packages_to_display}
 
 
@@ -289,59 +295,52 @@ class HuggingfaceMixin:
 
 
 class BaseModel(torch.nn.Module, HuggingfaceMixin):
-    """Abstract base class for PVNet-summation submodels"""
+    """Abstract base class for pvnet-summation submodels"""
 
     def __init__(
         self,
-        output_quantiles: list[float] | None,
         num_input_locations: int,
-        input_quantiles: list[float] | None,
-        history_minutes: int,
-        forecast_minutes: int,
-        interval_minutes: int,
+        input_quantiles: list[float],
+        output_sequence_length: int,
+        output_quantiles: list[float],
     ):
-        """Abtstract base class for PVNet-summation submodels.
+        """Abstract base class for pvnet-summation submodels.
 
+        Args:
+            num_input_locations: The number of PVNet locations, which must match the PVNet
+                locations CSV.
+            input_quantiles: The quantiles which PVNet predicts. Must include 0.5, which is used
+                for the sum of the locations.
+            output_sequence_length: Number of time steps in the forecast, matching the PVNet
+                generation target.
+            output_quantiles: A list of float (0.0, 1.0) quantiles to predict values for, in
+                ascending order. Must include 0.5, which is used as the point prediction. Use [0.5]
+                to train on MAE.
         """
         super().__init__()
 
-        if (output_quantiles is not None):
-            if output_quantiles != sorted(output_quantiles):
-                raise ValueError("output_quantiles should be in ascending order")
-            if 0.5 not in output_quantiles:
-                raise ValueError("Quantiles must include 0.5")
+        if output_quantiles != sorted(output_quantiles):
+            raise ValueError("output_quantiles should be in ascending order")
+        if 0.5 not in output_quantiles:
+            raise ValueError("Quantiles must include 0.5")
 
         self.output_quantiles = output_quantiles
 
         self.num_input_locations = num_input_locations
         self.input_quantiles = input_quantiles
 
-        self.history_minutes = history_minutes
-        self.forecast_minutes = forecast_minutes
-        self.interval_minutes = interval_minutes
-
-        # Number of timestemps for 30 minutely data
-        self.history_len = history_minutes // interval_minutes
-        self.forecast_len = (forecast_minutes) // interval_minutes
-
-        # Store whether the model should use quantile regression or simply predict the mean
-        self.use_quantile_regression = self.output_quantiles is not None
+        self.output_sequence_length = output_sequence_length
 
         # Also store the final output shape
-        if self.use_quantile_regression:
-            self.output_shape = (self.forecast_len, len(input_quantiles))
-        else:
-            self.output_shape = (self.forecast_len,)
+        self.output_shape = (self.output_sequence_length, len(output_quantiles))
 
         # Store the number of output features and that the model should predict for
         self.num_output_features = prod(self.output_shape)
 
-        # Store the expected input shape
-        if input_quantiles is None:
-            self.input_shape = (self.num_input_locations, self.forecast_len)
-        else:
-            self.input_shape = (self.num_input_locations, self.forecast_len, len(input_quantiles))
-            
+        # Store the expected input shape
+        self.input_shape = (
+            self.num_input_locations, self.output_sequence_length, len(input_quantiles)
+        )
 
     def _quantiles_to_prediction(self, y_quantiles: torch.Tensor) -> torch.Tensor:
         """Convert network prediction into a point prediction.
@@ -358,10 +357,8 @@ class BaseModel(torch.nn.Module, HuggingfaceMixin):
 
     def sum_of_locations(self, x: SumTensorBatch) -> torch.Tensor:
         """Compute the sum of the location-level predictions"""
-        if self.input_quantiles is None:
-            y_hat = x["pvnet_outputs"]
-        else:
-            idx = self.input_quantiles.index(0.5)
-            y_hat = x["pvnet_outputs"][..., idx]
+        # Use the median PVNet prediction
+        idx = self.input_quantiles.index(0.5)
+        y_hat = x["pvnet_outputs"][..., idx]
 
-        return (y_hat * x["relative_capacity"].unsqueeze(-1)).sum(dim=1)
+        return (y_hat * x["relative_capacity"]).sum(dim=1)

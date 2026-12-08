@@ -3,10 +3,11 @@ import logging
 
 import rich.syntax
 import rich.tree
-import yaml
 from lightning.pytorch.utilities import rank_zero_only
+from ocf_data_sampler.config import PVNetDataConfig, load_yaml_configuration
 from omegaconf import DictConfig, OmegaConf
 from pvnet.models.base_model import BaseModel as PVNetBaseModel
+from pvnet.utils import DATA_CONFIG_NAME, LOCATIONS_NAME
 
 logger = logging.getLogger(__name__)
 
@@ -79,46 +80,51 @@ def print_config(
 
     rich.print(tree)
 
-def populate_config_with_data_data_filepaths(config: dict, data_source_paths: dict) -> dict:
-    """Populate the data source filepaths in the config
+def populate_config_with_data_data_filepaths(
+    config: PVNetDataConfig,
+    data_source_paths: dict,
+) -> PVNetDataConfig:
+    """Populate the data source filepaths in the config in place
 
     Args:
         config: The data config
-        data_source_paths: A dictionary of data paths for the different input sources
+        data_source_paths: A dictionary of data paths for the different input sources. NWP paths
+            are keyed by provider.
     """
 
-    # Replace the GSP data path
-    config["input_data"]["generation"]["zarr_path"] =  data_source_paths["generation"]
+    config.generation.zarr_path = data_source_paths["generation"]
 
-    # Replace satellite data path if using it
-    if (("satellite" in config["input_data"]) and 
-        (config["input_data"]["satellite"]["zarr_path"] != "")):
-            config["input_data"]["satellite"]["zarr_path"] = data_source_paths["satellite"]
+    if config.satellite is not None:
+        config.satellite.zarr_path = data_source_paths["satellite"]
 
-    # NWP is nested so much be treated separately
-    if "nwp" in config["input_data"]:
-        nwp_config = config["input_data"]["nwp"]
-        for nwp_source in nwp_config:
-            provider = nwp_config[nwp_source]["provider"]
-            assert provider in data_source_paths["nwp"], f"Missing NWP path: {provider}"
-            nwp_config[nwp_source]["zarr_path"] = data_source_paths["nwp"][provider]
+    if config.nwp is not None:
+        for nwp_source, nwp_config in config.nwp.items():
+            if nwp_config.provider not in data_source_paths["nwp"]:
+                raise ValueError(
+                    f"Missing NWP path for provider '{nwp_config.provider}' used by NWP source "
+                    f"'{nwp_source}'"
+                )
+            nwp_config.zarr_path = data_source_paths["nwp"][nwp_config.provider]
 
     return config
 
 
-def create_pvnet_model_config(
-    save_path: str, 
-    repo: str, 
-    commit: str, 
+def create_pvnet_data_config(
+    repo: str,
+    commit: str,
     data_source_paths: dict,
-) -> None:
-    """Create the data config needed to run the PVNet model"""
-    data_config_path = PVNetBaseModel.get_data_config(repo, revision=commit)
+) -> PVNetDataConfig:
+    """Create the data config needed to run the PVNet model
 
-    with open(data_config_path) as file:
-        data_config = yaml.load(file, Loader=yaml.FullLoader)
+    The locations CSV saved with the PVNet model is used, so the locations match those the model
+    was trained on.
+    """
+    data_config_path, locations_path = PVNetBaseModel.get_model_files(
+        repo, commit, [DATA_CONFIG_NAME, LOCATIONS_NAME]
+    )
 
+    data_config = load_yaml_configuration(data_config_path)
     data_config = populate_config_with_data_data_filepaths(data_config, data_source_paths)
+    data_config.sampling_grid.locations_csv_path = locations_path
 
-    with open(save_path, "w") as file:
-        yaml.dump(data_config, file, default_flow_style=False)
+    return data_config

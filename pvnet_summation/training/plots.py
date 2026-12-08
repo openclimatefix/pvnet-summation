@@ -7,7 +7,7 @@ import pylab
 import torch
 import wandb
 
-from pvnet_summation.models.base_model import SumTensorBatch
+from pvnet_summation.types import SumTensorBatch
 
 
 def wandb_line_plot(
@@ -27,14 +27,14 @@ def plot_sample_forecasts(
     batch: SumTensorBatch,
     y_hat: torch.Tensor,
     y_loc_sum: torch.Tensor,
-    quantiles: list[float] | None,
+    quantiles: list[float],
 ) -> plt.Figure:
     """Plot a batch of data and the forecast from that batch"""
 
     y = batch["target"].cpu().numpy()
     y_hat = y_hat.cpu().numpy()
     y_loc_sum = y_loc_sum.cpu().numpy()
-    times_utc = pd.to_datetime(batch["valid_times"].cpu().numpy().astype("datetime64[ns]"))
+    times_utc = pd.to_datetime(batch["valid_times"].cpu().numpy().astype("datetime64[s]"))
     batch_size = y.shape[0]
 
     fig, axes = plt.subplots(4, 4, figsize=(16, 16))
@@ -52,24 +52,15 @@ def plot_sample_forecasts(
             label=r"$\hat{y}_{loc-sum}$",
         )
 
-        if quantiles is None:
+        cm = pylab.get_cmap("twilight")
+        for nq, q in enumerate(quantiles):
             ax.plot(
                 times_utc[i],
-                y_hat[i], 
-                marker=".", 
-                color="r", 
-                label=r"$\hat{y}$",
+                y_hat[i, :, nq],
+                color=cm(q),
+                label=r"$\hat{y}$" + f"({q})",
+                alpha=0.7,
             )
-        else:
-            cm = pylab.get_cmap("twilight")
-            for nq, q in enumerate(quantiles):
-                ax.plot(
-                    times_utc[i],
-                    y_hat[i, :, nq],
-                    color=cm(q),
-                    label=r"$\hat{y}$" + f"({q})",
-                    alpha=0.7,
-                )
 
         ax.set_title(f"{times_utc[i][0].date()}", fontsize="small")
 

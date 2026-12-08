@@ -1,46 +1,31 @@
 """Training"""
 import logging
 import os
+import shutil
 
 import hydra
 import torch
 from lightning.pytorch import Callback, Trainer, seed_everything
 from lightning.pytorch.callbacks import ModelCheckpoint
 from lightning.pytorch.loggers import Logger, WandbLogger
-from ocf_data_sampler.torch_datasets.utils.torch_batch_utils import (
-    batch_to_tensor,
-    copy_batch_to_device,
-)
+from lightning.pytorch.utilities import move_data_to_device
+from ocf_data_sampler.config import save_yaml_configuration
+from ocf_data_sampler.load import open_locations
 from omegaconf import DictConfig, OmegaConf
 from pvnet.models import BaseModel as PVNetBaseModel
+from pvnet.utils import LOCATIONS_NAME
 from tqdm import tqdm
 
 from pvnet_summation.data.datamodule import PresavedDataModule, StreamedDataModule
-from pvnet_summation.training.utils import create_pvnet_model_config
+from pvnet_summation.training.utils import create_pvnet_data_config
 from pvnet_summation.utils import (
     DATAMODULE_CONFIG_NAME,
     FULL_CONFIG_NAME,
     MODEL_CONFIG_NAME,
+    NATIONAL_LOCATION_NAME,
 )
 
 log = logging.getLogger(__name__)
-
-
-def resolve_monitor_loss(output_quantiles: list | None) -> str:
-    """Return the desired metric to monitor based on whether quantile regression is being used.
-
-    Adds the option to use
-        monitor: "${resolve_monitor_loss:${model.model.output_quantiles}}"
-    in early stopping and model checkpoint callbacks so the callbacks config does not need to be
-    modified depending on whether quantile regression is being used or not.
-    """
-    if output_quantiles is None:
-        return "MAE/val"
-    else:
-        return "quantile_loss/val"
-
-
-OmegaConf.register_new_resolver("resolve_monitor_loss", resolve_monitor_loss)
 
 
 def train(config: DictConfig) -> None:
@@ -57,14 +42,20 @@ def train(config: DictConfig) -> None:
         model_id=config.datamodule.pvnet_model.model_id,
         revision=config.datamodule.pvnet_model.revision
     )
-    
+
+    # The PVNet locations are those in the locations CSV saved with the model
+    (pvnet_locations_path,) = PVNetBaseModel.get_model_files(
+        config.datamodule.pvnet_model.model_id,
+        config.datamodule.pvnet_model.revision,
+        [LOCATIONS_NAME],
+    )
+    num_pvnet_locations = len(open_locations(pvnet_locations_path))
+
     # Enable adding new keys to config
     OmegaConf.set_struct(config, False)
     # Set summation model parameters to align with the input PVNet model
-    config.model.model.history_minutes = pvnet_model.history_minutes
-    config.model.model.forecast_minutes = pvnet_model.forecast_minutes
-    config.model.model.interval_minutes = pvnet_model.interval_minutes
-    config.model.model.num_input_locations = len(pvnet_model.location_id_mapping)
+    config.model.model.output_sequence_length = pvnet_model.output_sequence_length
+    config.model.model.num_input_locations = num_pvnet_locations
     config.model.model.input_quantiles = pvnet_model.output_quantiles
     OmegaConf.set_struct(config, True)
 
@@ -100,15 +91,16 @@ def train(config: DictConfig) -> None:
             resolve=True,
         )
 
-        create_pvnet_model_config(
-            save_path=pvnet_data_config_path,
+        pvnet_data_config = create_pvnet_data_config(
             repo=config.datamodule.pvnet_model.model_id,
             commit=config.datamodule.pvnet_model.revision,
             data_source_paths=data_source_paths,
         )
+        save_yaml_configuration(pvnet_data_config, pvnet_data_config_path)
 
         datamodule = StreamedDataModule(
             configuration=pvnet_data_config_path,
+            national_location_csv_path=config.datamodule.national_location_csv_path,
             num_workers=config.datamodule.num_workers,
             prefetch_factor=config.datamodule.prefetch_factor,
             train_period=config.datamodule.train_period,
@@ -133,7 +125,7 @@ def train(config: DictConfig) -> None:
 
             for i, sample in tqdm(zip(range(max_num_samples), dataloader), total=max_num_samples):
                 # Run PVNet inputs though model
-                x = copy_batch_to_device(batch_to_tensor(sample["pvnet_inputs"]), device)
+                x = move_data_to_device(sample["pvnet_inputs"], device)
                 pvnet_outputs = pvnet_model(x).detach().cpu()
 
                 # Create version of sample without the PVNet inputs and save
@@ -199,6 +191,13 @@ def train(config: DictConfig) -> None:
 
             # Save the datamodule config
             OmegaConf.save(config.datamodule, f"{save_dir}/{DATAMODULE_CONFIG_NAME}")
+
+            # Save the national location CSV to the output directory and to wandb
+            national_location_save_path = f"{save_dir}/{NATIONAL_LOCATION_NAME}"
+            shutil.copyfile(
+                config.datamodule.national_location_csv_path, national_location_save_path
+            )
+            wandb_logger.experiment.save(national_location_save_path, base_path=save_dir)
 
             # Save the full hydra config to the output directory and to wandb
             OmegaConf.save(config, f"{save_dir}/{FULL_CONFIG_NAME}")

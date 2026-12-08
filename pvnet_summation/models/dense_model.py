@@ -5,7 +5,8 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from pvnet_summation.models.base_model import BaseModel, SumTensorBatch
+from pvnet_summation.models.base_model import BaseModel
+from pvnet_summation.types import SumTensorBatch
 
 
 class DenseModel(BaseModel):
@@ -16,12 +17,11 @@ class DenseModel(BaseModel):
 
     def __init__(
         self,
-        output_quantiles: list[float] | None,
+        *,
         num_input_locations: int,
-        input_quantiles: list[float] | None,
-        history_minutes: int,
-        forecast_minutes: int,
-        interval_minutes: int,
+        input_quantiles: list[float],
+        output_sequence_length: int,
+        output_quantiles: list[float],
         output_network: torch.nn.Module,        
         predict_difference_from_sum: bool = False,
     ):
@@ -30,12 +30,10 @@ class DenseModel(BaseModel):
         """
 
         super().__init__(
-            output_quantiles, 
-            num_input_locations,
-            input_quantiles,
-            history_minutes,
-            forecast_minutes,
-            interval_minutes,
+            num_input_locations=num_input_locations,
+            input_quantiles=input_quantiles,
+            output_sequence_length=output_sequence_length,
+            output_quantiles=output_quantiles,
         )
 
         self.predict_difference_from_sum = predict_difference_from_sum
@@ -59,16 +57,11 @@ class DenseModel(BaseModel):
         x_in = torch.flatten(x["pvnet_outputs"], start_dim=1)
         out = self.model(x_in)
 
-        if self.use_quantile_regression:
-            # Shape: [batch_size, seq_length * num_quantiles]
-            out = out.reshape(out.shape[0], self.forecast_len, len(self.output_quantiles))
+        # Shape: [batch_size, seq_length, num_quantiles]
+        out = out.reshape(out.shape[0], self.output_sequence_length, len(self.output_quantiles))
 
         if self.predict_difference_from_sum:
-            loc_sum = self.sum_of_locations(x)
-
-            if self.use_quantile_regression:
-                loc_sum = loc_sum.unsqueeze(-1)
-
+            loc_sum = self.sum_of_locations(x).unsqueeze(-1)
             out = F.leaky_relu(loc_sum + out)
 
         return out

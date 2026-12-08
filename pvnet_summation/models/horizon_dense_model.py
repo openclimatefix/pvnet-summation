@@ -5,7 +5,8 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from pvnet_summation.models.base_model import BaseModel, SumTensorBatch
+from pvnet_summation.models.base_model import BaseModel
+from pvnet_summation.types import SumTensorBatch
 
 
 class HorizonDenseModel(BaseModel):
@@ -14,12 +15,11 @@ class HorizonDenseModel(BaseModel):
 
     def __init__(
         self,
-        output_quantiles: list[float] | None,
+        *,
         num_input_locations: int,
-        input_quantiles: list[float] | None,
-        history_minutes: int,
-        forecast_minutes: int,
-        interval_minutes: int,
+        input_quantiles: list[float],
+        output_sequence_length: int,
+        output_quantiles: list[float],
         output_network: torch.nn.Module,        
         predict_difference_from_sum: bool = False,
         use_horizon_encoding: bool = False,
@@ -30,36 +30,29 @@ class HorizonDenseModel(BaseModel):
         """Neural network architecture based on dense layers applied independently at each horizon.
 
         Args:
-            output_quantiles: A list of float (0.0, 1.0) quantiles to predict values for. If set to
-                None the output is a single value.
             num_input_locations: The number of input locations (e.g. number of GSPs)
-            input_quantiles: A list of float (0.0, 1.0) quantiles which PVNet predicts for. If set 
-                to None we assume PVNet predicts a single value
-            history_minutes (int): Length of the generation history period in minutes
-            forecast_minutes (int): Length of the generation forecast period in minutes
-            interval_minutes: The interval in minutes between each timestep in the data
+            input_quantiles: A list of float (0.0, 1.0) quantiles which PVNet predicts for
+            output_sequence_length: Number of time steps in the forecast, matching the PVNet
+                generation target
+            output_quantiles: A list of float (0.0, 1.0) quantiles to predict values for. Must
+                include 0.5, which is used as the point prediction. Use [0.5] to train on MAE.
             output_network: A partially instantiated pytorch Module class used top predict the 
                 outturn at each horizon.
             predict_difference_from_sum: Whether to predict the difference from the sum of locations
                 else the total is predicted directly
             use_horizon_encoding: Whether to use the forecast horizon as an input feature
             use_solar_position: Whether to use the solar coordinates as input features
-            force_non_crossing: If predicting quantile, whether to predict the quantiles other than
-                the median by predicting the distance between them and integrating.
+            force_non_crossing: Whether to predict the quantiles other than the median by
+                predicting the distance between them and integrating.
             beta: If using force_non_crossing, the beta value to use in the softplus activation
         """
 
         super().__init__(
-            output_quantiles, 
-            num_input_locations,
-            input_quantiles,
-            history_minutes,
-            forecast_minutes,
-            interval_minutes,
+            num_input_locations=num_input_locations,
+            input_quantiles=input_quantiles,
+            output_sequence_length=output_sequence_length,
+            output_quantiles=output_quantiles,
         )
-
-        if force_non_crossing:
-            assert self.use_quantile_regression
 
         self.use_horizon_encoding = use_horizon_encoding
         self.predict_difference_from_sum = predict_difference_from_sum
@@ -67,8 +60,7 @@ class HorizonDenseModel(BaseModel):
         self.beta = beta
         self.use_solar_position = use_solar_position
 
-        in_features = 1 if self.input_quantiles is None else len(self.input_quantiles)
-        in_features = in_features * self.num_input_locations
+        in_features = len(self.input_quantiles) * self.num_input_locations
 
         if use_horizon_encoding:
             in_features += 1
@@ -76,7 +68,7 @@ class HorizonDenseModel(BaseModel):
         if use_solar_position:
             in_features += 2
 
-        out_features = (len(self.output_quantiles) if self.use_quantile_regression else 1)
+        out_features = len(self.output_quantiles)
 
         model = output_network(in_features=in_features, out_features=out_features)
 
@@ -95,16 +87,16 @@ class HorizonDenseModel(BaseModel):
     def forward(self, x: SumTensorBatch) -> torch.Tensor:
         """Run model forward"""
 
-        # x["pvnet_outputs"] has shape [batch, locs, horizon, (quantile)]
+        # x["pvnet_outputs"] has shape [batch, locs, horizon, quantile]
         batch_size = x["pvnet_outputs"].shape[0]
-        x_in = torch.swapaxes(x["pvnet_outputs"], 1, 2) # -> [batch, horizon, locs, (quantile)]
-        x_in = torch.flatten(x_in, start_dim=2) # -> [batch, horizon, locs*(quantile)]
+        x_in = torch.swapaxes(x["pvnet_outputs"], 1, 2) # -> [batch, horizon, locs, quantile]
+        x_in = torch.flatten(x_in, start_dim=2) # -> [batch, horizon, locs*quantile]
 
         if self.use_horizon_encoding:
             horizon_encoding = torch.linspace(
                 start=0,
                 end=1,
-                steps=self.forecast_len,
+                steps=self.output_sequence_length,
                 device=x_in.device,
                 dtype=x_in.dtype,
             )
@@ -120,7 +112,7 @@ class HorizonDenseModel(BaseModel):
         x_in = torch.flatten(x_in, start_dim=0, end_dim=1) # -> [batch*horizon, features]
 
         out = self.model(x_in)
-        out = out.view(batch_size, *self.output_shape) # -> [batch, horizon, (quantile)]
+        out = out.view(batch_size, *self.output_shape) # -> [batch, horizon, quantile]
 
         if self.force_non_crossing:
             
@@ -159,11 +151,7 @@ class HorizonDenseModel(BaseModel):
         else:
 
             if self.predict_difference_from_sum:
-                loc_sum = self.sum_of_locations(x)
-
-                if self.use_quantile_regression:
-                    loc_sum = loc_sum.unsqueeze(-1)
-
+                loc_sum = self.sum_of_locations(x).unsqueeze(-1)
                 out = loc_sum + out
 
         # Use leaky relu as a soft clip to 0

@@ -6,12 +6,12 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 import wandb
-from ocf_data_sampler.numpy_sample.common_types import TensorBatch
 from torch.utils.data import default_collate
 
 from pvnet_summation.models.base_model import BaseModel
 from pvnet_summation.optimizers import AbstractOptimizer
 from pvnet_summation.training.plots import plot_sample_forecasts, wandb_line_plot
+from pvnet_summation.types import SumTensorBatch
 
 
 class PVNetSummationLightningModule(pl.LightningModule):
@@ -77,15 +77,14 @@ class PVNetSummationLightningModule(pl.LightningModule):
 
         losses = {}
 
-        if self.model.use_quantile_regression:
-            losses["quantile_loss"] = self._calculate_quantile_loss(y_hat, y)
-            y_hat = self.model._quantiles_to_prediction(y_hat)
+        losses["quantile_loss"] = self._calculate_quantile_loss(y_hat, y)
+        y_hat = self.model._quantiles_to_prediction(y_hat)
 
         losses.update({"MSE":  F.mse_loss(y_hat, y), "MAE": F.l1_loss(y_hat, y)})
 
         return losses
     
-    def training_step(self, batch: TensorBatch, batch_idx: int) -> torch.Tensor:
+    def training_step(self, batch: SumTensorBatch, batch_idx: int) -> torch.Tensor:
         """Run training step"""
 
         y_hat = self.model(batch)
@@ -97,11 +96,7 @@ class PVNetSummationLightningModule(pl.LightningModule):
 
         self.log_dict(losses, on_step=True, on_epoch=True)
 
-        if self.model.use_quantile_regression:
-            opt_target = losses["quantile_loss/train"]
-        else:
-            opt_target = losses["MAE/train"]
-        return opt_target
+        return losses["quantile_loss/train"]
     
     def _calculate_val_losses(
         self, 
@@ -112,14 +107,13 @@ class PVNetSummationLightningModule(pl.LightningModule):
 
         losses = {}
 
-        if self.model.use_quantile_regression:
-            metric_name = "val_fraction_below/fraction_below_{:.2f}_quantile"
-            # Add fraction below each quantile for calibration
-            for i, quantile in enumerate(self.model.output_quantiles):
-                below_quant = y <= y_hat[..., i]
-                # Mask values small values, which are dominated by night
-                mask = y >= 0.01
-                losses[metric_name.format(quantile)] = below_quant[mask].float().mean()
+        metric_name = "val_fraction_below/fraction_below_{:.2f}_quantile"
+        # Add fraction below each quantile for calibration
+        for i, quantile in enumerate(self.model.output_quantiles):
+            below_quant = y <= y_hat[..., i]
+            # Mask values small values, which are dominated by night
+            mask = y >= 0.01
+            losses[metric_name.format(quantile)] = below_quant[mask].float().mean()
 
         return losses
 
@@ -140,7 +134,6 @@ class PVNetSummationLightningModule(pl.LightningModule):
         # Set up stores which we will fill during validation
         self._val_horizon_maes: list[np.array] = []
         if self.current_epoch==0:
-            self._val_persistence_horizon_maes: list[np.array] = []
             self._val_loc_sum_horizon_maes: list[np.array] = []
         
         # Plot some sample forecasts
@@ -171,7 +164,7 @@ class PVNetSummationLightningModule(pl.LightningModule):
 
             plt.close(fig)
 
-    def validation_step(self, batch: TensorBatch, batch_idx: int) -> None:
+    def validation_step(self, batch: SumTensorBatch, batch_idx: int) -> None:
         """Run validation step"""
 
         y_hat = self.model(batch)
@@ -184,10 +177,7 @@ class PVNetSummationLightningModule(pl.LightningModule):
         losses.update(self._calculate_val_losses(y, y_hat))
 
         # Calculate the horizon MAE/MSE metrics
-        if self.model.use_quantile_regression:
-            y_hat_mid = self.model._quantiles_to_prediction(y_hat)
-        else:
-            y_hat_mid = y_hat
+        y_hat_mid = self.model._quantiles_to_prediction(y_hat)
 
         mae_step, mse_step = self._calculate_step_metrics(y, y_hat_mid)
 
@@ -198,22 +188,9 @@ class PVNetSummationLightningModule(pl.LightningModule):
         losses.update({f"val_step_MAE/step_{i:03}": m for i, m in enumerate(mae_step)})
         losses.update({f"val_step_MSE/step_{i:03}": m for i, m in enumerate(mse_step)})
 
-        # Calculate the persistence and sum-of-locations losses - we only need to do this once per 
-        # training run not every epoch
+        # Calculate the sum-of-locations losses - we only need to do this once per training run not
+        # every epoch
         if self.current_epoch==0:
-            
-            # Persistence
-            y_persist = batch["last_outturn"].unsqueeze(1).expand(-1, self.model.forecast_len)
-            mae_step_persist, mse_step_persist = self._calculate_step_metrics(y, y_persist)
-            self._val_persistence_horizon_maes.append(mae_step_persist)
-            losses.update(
-                {
-                    "MAE/val_persistence": mae_step_persist.mean(), 
-                    "MSE/val_persistence": mse_step_persist.mean()
-                }
-            )
-
-            # Sum of Locations
             y_loc_sum = self.model.sum_of_locations(batch)
             mae_step_loc_sum, mse_step_loc_sum = self._calculate_step_metrics(y, y_loc_sum)
             self._val_loc_sum_horizon_maes.append(mae_step_loc_sum)
@@ -237,7 +214,7 @@ class PVNetSummationLightningModule(pl.LightningModule):
             
             # Create the horizon accuracy curve
             horizon_mae_plot = wandb_line_plot(
-                x=np.arange(self.model.forecast_len), 
+                x=np.arange(self.model.output_sequence_length),
                 y=val_horizon_maes,
                 xlabel="Horizon step",
                 ylabel="MAE",
@@ -246,33 +223,17 @@ class PVNetSummationLightningModule(pl.LightningModule):
             
             wandb.log({"val_horizon_mae_plot": horizon_mae_plot})
 
-            # Create persistence and location-sum horizon accuracy curve on first epoch
+            # Create location-sum horizon accuracy curve on first epoch
             if self.current_epoch==0:
-                val_persistence_horizon_maes = np.mean(self._val_persistence_horizon_maes, axis=0)
-                del self._val_persistence_horizon_maes
-
                 val_loc_sum_horizon_maes = np.mean(self._val_loc_sum_horizon_maes, axis=0)
                 del self._val_loc_sum_horizon_maes
 
-                persist_horizon_mae_plot = wandb_line_plot(
-                    x=np.arange(self.model.forecast_len), 
-                    y=val_persistence_horizon_maes,
-                    xlabel="Horizon step",
-                    ylabel="MAE",
-                    title="Val persistence horizon loss curve",
-                )
-
                 loc_sum_horizon_mae_plot = wandb_line_plot(
-                    x=np.arange(self.model.forecast_len), 
+                    x=np.arange(self.model.output_sequence_length),
                     y=val_loc_sum_horizon_maes,
                     xlabel="Horizon step",
                     ylabel="MAE",
                     title="Val location-sum horizon loss curve",
                 )
 
-                wandb.log(
-                    {
-                        "persistence_val_horizon_mae_plot": persist_horizon_mae_plot,
-                        "location_sum_val_horizon_mae_plot": loc_sum_horizon_mae_plot,
-                    }
-                )
+                wandb.log({"location_sum_val_horizon_mae_plot": loc_sum_horizon_mae_plot})

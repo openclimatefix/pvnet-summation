@@ -1,83 +1,55 @@
 _target_: pvnet.models.LateFusionModel
 
+# The target window in the test data config is 30 to 480 minutes after t0 in 30 minute steps
+output_sequence_length: 16
 output_quantiles: [0.1, 0.5, 0.9]
 
 
-#--------------------------------------------
-# Sat encoder settings
-#--------------------------------------------
-
 sat_encoder:
-  _target_: pvnet.models.late_fusion.encoders.encoders3d.DefaultPVNet
+  _target_: pvnet.models.late_fusion.spatiotemporal_encoders.Conv3dEncoder
   _partial_: True
+  sequence_length: 7
   in_channels: 11
+  image_width_pixels: 24
+  image_height_pixels: 24
   out_features: 8
-  image_size_pixels: 24
-  number_of_conv3d_layers: 1
-  conv3d_channels: 2
+  n_conv_layers: 1
+  hidden_channels: 2
 
 
-#--------------------------------------------
-# NWP encoder
-#--------------------------------------------
-
-nwp_encoders_dict:
+nwp_encoders:
   ukv:
-    _target_: pvnet.models.late_fusion.encoders.encoders3d.DefaultPVNet
+    _target_: pvnet.models.late_fusion.spatiotemporal_encoders.Conv3dEncoder
     _partial_: True
+    sequence_length: 11
     in_channels: 4
+    image_width_pixels: 24
+    image_height_pixels: 24
     out_features: 8
-    image_size_pixels: 24
-    number_of_conv3d_layers: 1
-    conv3d_channels: 2
+    n_conv_layers: 1
+    hidden_channels: 2
 
   ecmwf:
-    _target_: pvnet.models.late_fusion.encoders.encoders3d.DefaultPVNet
+    _target_: pvnet.models.late_fusion.spatiotemporal_encoders.Conv3dEncoder
     _partial_: True
+    sequence_length: 11
     in_channels: 3
+    image_width_pixels: 12
+    image_height_pixels: 12
     out_features: 8
-    image_size_pixels: 12
-    number_of_conv3d_layers: 1
-    conv3d_channels: 2
+    n_conv_layers: 1
+    hidden_channels: 2
 
 
-add_image_embedding_channel: False
+solar_encoder:
+  _target_: pvnet.models.late_fusion.time_series_encoders.FlattenEncoder
+  _partial_: True
+  sequence_length: 19
 
-#--------------------------------------------
-# Tabular network settings
-#--------------------------------------------
 
 output_network:
-  _target_: pvnet.models.late_fusion.linear_networks.networks.ResFCNet
+  _target_: pvnet.models.late_fusion.output_networks.ResidualLinearNetwork
   _partial_: True
   fc_hidden_features: 8
   n_res_blocks: 2
-  res_block_layers: 1
-  dropout_frac: 0.0
-
-embedding_dim: 2
-include_sun: True
-include_generation_history: False
-
-#--------------------------------------------
-# Times
-#--------------------------------------------
-
-# Foreast and time settings
-history_minutes: 60
-forecast_minutes: 480
-interval_minutes: 30
-
-min_sat_delay_minutes: 0
-
-# These must also be set even if identical to forecast_minutes and  history_minutes
-sat_history_minutes: 30
-
-# These must be set for each NWP encoder
-nwp_history_minutes:
-  ukv: 120
-  ecmwf: 120
-
-nwp_forecast_minutes:
-  ukv: 480
-  ecmwf: 480
+  n_res_block_layers: 1
