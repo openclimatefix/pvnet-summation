@@ -16,11 +16,11 @@ from pvnet.models import BaseModel as PVNetBaseModel
 from tqdm import tqdm
 
 from pvnet_summation.data.datamodule import PresavedDataModule, StreamedDataModule
+from pvnet_summation.training.utils import create_pvnet_model_config
 from pvnet_summation.utils import (
     DATAMODULE_CONFIG_NAME,
     FULL_CONFIG_NAME,
     MODEL_CONFIG_NAME,
-    create_pvnet_model_config,
 )
 
 log = logging.getLogger(__name__)

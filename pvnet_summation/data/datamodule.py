@@ -17,7 +17,6 @@ from torch.utils.data import DataLoader, Dataset, Subset, default_collate
 from typing_extensions import override
 
 SumNumpySample: TypeAlias = dict[str, np.ndarray | NumpyBatch]
-SumTensorBatch: TypeAlias = dict[str, torch.Tensor]
 
 
 def construct_sample(

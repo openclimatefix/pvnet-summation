@@ -12,7 +12,7 @@ import torch
 from omegaconf import DictConfig
 
 from pvnet_summation.training import train
-from pvnet_summation.utils import maybe_apply_debug_mode, print_config
+from pvnet_summation.training.utils import maybe_apply_debug_mode, print_config
 
 logging.basicConfig(stream=sys.stdout, level=logging.ERROR)
 

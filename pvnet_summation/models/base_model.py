@@ -14,7 +14,6 @@ from huggingface_hub import ModelCard, ModelCardData, snapshot_download
 from huggingface_hub.hf_api import HfApi
 from safetensors.torch import load_file, save_file
 
-from pvnet_summation.data.datamodule import SumTensorBatch
 from pvnet_summation.utils import (
     DATAMODULE_CONFIG_NAME,
     FULL_CONFIG_NAME,
@@ -24,6 +23,8 @@ from pvnet_summation.utils import (
 )
 
 logger = logging.getLogger(__name__)
+
+type SumTensorBatch = dict[str, torch.Tensor]
 
 
 def santize_datamodule(config: dict) -> dict:

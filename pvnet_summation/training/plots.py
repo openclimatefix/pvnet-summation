@@ -7,7 +7,7 @@ import pylab
 import torch
 import wandb
 
-from pvnet_summation.data.datamodule import SumTensorBatch
+from pvnet_summation.models.base_model import SumTensorBatch
 
 
 def wandb_line_plot(

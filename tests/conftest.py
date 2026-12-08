@@ -16,12 +16,9 @@ from ocf_data_sampler.torch_datasets.utils.torch_batch_utils import (
 )
 from torch.utils.data import default_collate
 
-from pvnet_summation.data.datamodule import (
-    PresavedDataset,
-    StreamedDataModule,
-    SumTensorBatch,
-)
+from pvnet_summation.data.datamodule import PresavedDataset, StreamedDataModule
 from pvnet_summation.models import DenseModel
+from pvnet_summation.models.base_model import SumTensorBatch
 
 _top_test_directory = os.path.dirname(os.path.realpath(__file__))
 
