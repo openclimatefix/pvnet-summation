@@ -172,7 +172,7 @@ class HuggingfaceMixin:
         card_template_path: str,
         datamodule_config_path: str,
         national_location_path: str,
-        experiment_config_path: str | None = None,
+        experiment_config_path: str,
         hf_repo_id: str | None = None,
         push_to_hub: bool = False,
     ) -> None:
@@ -223,8 +223,7 @@ class HuggingfaceMixin:
         shutil.copyfile(national_location_path, save_directory / NATIONAL_LOCATION_NAME)
 
         # Save the full experimental config
-        if experiment_config_path is not None:
-            shutil.copyfile(experiment_config_path, save_directory / FULL_CONFIG_NAME)
+        shutil.copyfile(experiment_config_path, save_directory / FULL_CONFIG_NAME)
 
         card = self.create_hugging_face_model_card(card_template_path, wandb_repo, wandb_id)
 

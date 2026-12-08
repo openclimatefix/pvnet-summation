@@ -2102,7 +2102,6 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "h5netcdf", marker = "extra == 'train'" },
     { name = "huggingface-hub" },
     { name = "hydra-core" },
     { name = "jinja2", marker = "extra == 'train'" },
@@ -2118,7 +2117,6 @@ requires-dist = [
     { name = "torch", specifier = ">=2.0.0" },
     { name = "typer", marker = "extra == 'train'" },
     { name = "wandb", marker = "extra == 'train'" },
-    { name = "xarray", marker = "extra == 'train'" },
 ]
 provides-extras = ["train"]
 
@@ -2129,6 +2127,7 @@ dev = [
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff" },
+    { name = "xarray" },
 ]
 
 [[package]]
@@ -2155,7 +2154,6 @@ train = [
     { name = "tqdm" },
     { name = "typer" },
     { name = "wandb" },
-    { name = "xarray" },
 ]
 
 [package.dev-dependencies]
@@ -2165,6 +2163,7 @@ dev = [
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff" },
+    { name = "xarray" },
 ]
 
 [package.metadata]
@@ -2185,7 +2184,6 @@ requires-dist = [
     { name = "tqdm", marker = "extra == 'train'" },
     { name = "typer", marker = "extra == 'train'" },
     { name = "wandb", marker = "extra == 'train'" },
-    { name = "xarray", marker = "extra == 'train'" },
 ]
 provides-extras = ["train"]
 
@@ -2196,6 +2194,7 @@ dev = [
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff", specifier = ">=0.16.10" },
+    { name = "xarray" },
 ]
 
 [[package]]
