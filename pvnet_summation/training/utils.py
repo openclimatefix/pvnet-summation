@@ -77,7 +77,7 @@ def print_config(
 
     rich.print(tree)
 
-def populate_config_with_data_data_filepaths(
+def populate_config_with_data_filepaths(
     config: PVNetDataConfig,
     data_source_paths: dict,
 ) -> PVNetDataConfig:
@@ -121,7 +121,7 @@ def create_pvnet_data_config(
     )
 
     data_config = load_yaml_configuration(data_config_path)
-    data_config = populate_config_with_data_data_filepaths(data_config, data_source_paths)
+    data_config = populate_config_with_data_filepaths(data_config, data_source_paths)
     data_config.sampling_grid.locations_csv_path = locations_path
 
     return data_config
