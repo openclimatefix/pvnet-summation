@@ -242,7 +242,8 @@ def presaved_samples_dir(
     pvnet_model.to(device).requires_grad_(False)
 
     dataset = SummationDataset(
-        PVNetConcurrentDataset(data_config_path), national_location_csv_path
+        pvnet_dataset=PVNetConcurrentDataset(data_config_path),
+        national_location_csv_path=national_location_csv_path,
     )
 
     # Save PVNet predictions

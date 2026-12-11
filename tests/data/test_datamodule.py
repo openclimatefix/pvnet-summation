@@ -6,7 +6,10 @@ from pvnet_summation.data.datamodule import PresavedDataset, SummationDataset
 
 
 def test_summationdataset(data_config_path, national_location_csv_path, generation_zarr_path):
-    dataset = SummationDataset(PVNetConcurrentDataset(data_config_path), national_location_csv_path)
+    dataset = SummationDataset(
+        pvnet_dataset=PVNetConcurrentDataset(data_config_path),
+        national_location_csv_path=national_location_csv_path,
+    )
     pvnet_inputs, sample = dataset[0]
 
     expected_keys = {"target", "valid_times", "relative_capacity", "azimuth", "elevation"}
