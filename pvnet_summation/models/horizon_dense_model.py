@@ -112,7 +112,8 @@ class HorizonDenseModel(BaseModel):
         x_in = torch.flatten(x_in, start_dim=0, end_dim=1) # -> [batch*horizon, features]
 
         out = self.model(x_in)
-        out = out.view(batch_size, *self.output_shape) # -> [batch, horizon, quantile]
+        # -> [batch, horizon, quantile]
+        out = out.view(batch_size, self.output_sequence_length, len(self.output_quantiles))
 
         if self.force_non_crossing:
             

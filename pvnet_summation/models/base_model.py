@@ -4,7 +4,6 @@ import os
 import shutil
 import time
 from importlib.metadata import version
-from math import prod
 from pathlib import Path
 
 import hydra
@@ -323,23 +322,13 @@ class BaseModel(torch.nn.Module, HuggingfaceMixin):
         if 0.5 not in output_quantiles:
             raise ValueError("Quantiles must include 0.5")
 
-        self.output_quantiles = output_quantiles
-
         self.num_input_locations = num_input_locations
         self.input_quantiles = input_quantiles
-
         self.output_sequence_length = output_sequence_length
+        self.output_quantiles = output_quantiles
 
-        # Also store the final output shape
-        self.output_shape = (self.output_sequence_length, len(output_quantiles))
-
-        # Store the number of output features and that the model should predict for
-        self.num_output_features = prod(self.output_shape)
-
-        # Store the expected input shape
-        self.input_shape = (
-            self.num_input_locations, self.output_sequence_length, len(input_quantiles)
-        )
+        # Store the number of output features that the model should predict for
+        self.num_output_features = self.output_sequence_length * len(self.output_quantiles)
 
     def _quantiles_to_prediction(self, y_quantiles: torch.Tensor) -> torch.Tensor:
         """Convert network prediction into a point prediction.

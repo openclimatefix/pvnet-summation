@@ -7,12 +7,13 @@ import pytest
 import torch
 import xarray as xr
 import yaml
-from lightning.pytorch.utilities import move_data_to_device
 from ocf_data_sampler.config import load_yaml_configuration, save_yaml_configuration
+from ocf_data_sampler.datasets import PVNetConcurrentDataset
 from torch.utils.data import default_collate
 
-from pvnet_summation.data.datamodule import PresavedDataset, StreamedDataModule
+from pvnet_summation.data.datamodule import PresavedDataset, SummationDataset
 from pvnet_summation.models import DenseModel
+from pvnet_summation.training.train import save_pvnet_outputs
 from pvnet_summation.types import SumTensorBatch
 
 _top_test_directory = os.path.dirname(os.path.realpath(__file__))
@@ -230,68 +231,51 @@ def pvnet_model_config() -> dict:
 def presaved_samples_dir(
     session_tmp_path, data_config_path, national_location_csv_path, pvnet_model_config
 ) -> str:
-        
-    num_samples = 20
+
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     # Create a PVNet model
     pvnet_model = hydra.utils.instantiate(pvnet_model_config)
     pvnet_model.to(device).requires_grad_(False)
 
-    # Save PVNet predictions
-    sample_dir = f"{session_tmp_path}/samples"
-    os.makedirs(f"{sample_dir}/train")
-    os.makedirs(f"{sample_dir}/val")
-
-    datamodule = StreamedDataModule(
-        configuration=data_config_path,
-        national_location_csv_path=national_location_csv_path,
-        num_workers=0,
-        prefetch_factor=None,
-        persistent_workers=False,
+    dataset = SummationDataset(
+        PVNetConcurrentDataset(data_config_path), national_location_csv_path
     )
 
-    datamodule.setup()
+    # Save PVNet predictions
+    sample_dir = f"{session_tmp_path}/samples"
+    for split in ["train", "val"]:
+        os.makedirs(f"{sample_dir}/{split}")
+        save_pvnet_outputs(
+            pvnet_model=pvnet_model,
+            dataset=dataset,
+            save_dir=f"{sample_dir}/{split}",
+            max_num_samples=4,
+            seed=0,
+            num_workers=0,
+            prefetch_factor=None,
+        )
 
-    dataloader = datamodule.train_dataloader(shuffle=True)
-
-    sample = next(iter(dataloader))
-
-    del dataloader
-
-    # Run PVNet inputs though model
-    x = move_data_to_device(sample["pvnet_inputs"], device)
-    pvnet_outputs = pvnet_model(x).detach().cpu()
-
-    # Create version of sample without the PVNet inputs and save
-    sample_to_save = {k: v.clone() for k, v in sample.items() if k!="pvnet_inputs"}
-
-    sample_to_save["pvnet_outputs"] = pvnet_outputs
-
-    for i in range(num_samples):
-        torch.save(sample_to_save, f"{sample_dir}/train/{i:06}.pt")
-        torch.save(sample_to_save, f"{sample_dir}/val/{i:06}.pt")
-        
     return sample_dir
 
 
 @pytest.fixture()
 def raw_model_kwargs(pvnet_model_config) -> dict:
-    return dict(
-        output_network = dict(
-            _target_ = "pvnet.models.late_fusion.output_networks.ResidualLinearNetwork",
-            _partial_ = True,
-            fc_hidden_features = 128,
-            n_res_blocks = 2,
-            n_res_block_layers = 2,
-            dropout_frac = 0.0,
-        ),
-        predict_difference_from_sum=True,
-        output_sequence_length = pvnet_model_config["output_sequence_length"],
-        num_input_locations = len(PVNET_LOCATION_IDS),
-        input_quantiles = pvnet_model_config["output_quantiles"],
-        output_quantiles = [0.1, 0.5, 0.9],
-    )
+    return {
+        "output_network": {
+            "_target_": "pvnet.models.late_fusion.output_networks.ResidualLinearNetwork",
+            "_partial_": True,
+            "fc_hidden_features": 128,
+            "n_res_blocks": 2,
+            "n_res_block_layers": 2,
+            "dropout_frac": 0.0,
+        },
+        "predict_difference_from_sum": True,
+        "output_sequence_length": pvnet_model_config["output_sequence_length"],
+        "num_input_locations": len(PVNET_LOCATION_IDS),
+        "input_quantiles": pvnet_model_config["output_quantiles"],
+        "output_quantiles": [0.1, 0.5, 0.9],
+    }
 
 
 @pytest.fixture()

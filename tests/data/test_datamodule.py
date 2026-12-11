@@ -1,30 +1,31 @@
 import numpy as np
 import xarray as xr
+from ocf_data_sampler.datasets import PVNetConcurrentDataset
 
-from pvnet_summation.data.datamodule import PresavedDataset, StreamedDataset
+from pvnet_summation.data.datamodule import PresavedDataset, SummationDataset
 
 
-def test_streameddataset(data_config_path, national_location_csv_path, generation_zarr_path):
-    dataset = StreamedDataset(data_config_path, national_location_csv_path)
-    sample = dataset[0]
+def test_summationdataset(data_config_path, national_location_csv_path, generation_zarr_path):
+    dataset = SummationDataset(PVNetConcurrentDataset(data_config_path), national_location_csv_path)
+    _, sample = dataset[0]
 
-    expected_keys = set(
-        [
-            "pvnet_inputs", "target", "valid_times", "relative_capacity",
-            "azimuth", "elevation",
-        ]
-    )
+    expected_keys = {"target", "valid_times", "relative_capacity", "azimuth", "elevation"}
     assert set(sample.keys())==expected_keys
 
     # The data config's target window is 30 to 480 minutes after t0 in 30 minute steps
-    valid_times = dataset.sample_index[0] + np.arange(30, 481, 30).astype("timedelta64[m]")
+    t0 = dataset.pvnet_dataset.sample_index[0]
+    expected_valid_times = t0 + np.arange(30, 481, 30).astype("timedelta64[m]")
 
-    # There are 317 PVNet locations
+    np.testing.assert_array_equal(
+        sample["valid_times"], expected_valid_times.astype("datetime64[s]").astype(np.int64)
+    )
+
+    # There are 317 PVNet locations and 16 target times
     assert sample["relative_capacity"].shape == (317, 16)
 
     # The national capacity is 1 MW, so the target is the national generation
     national_generation = xr.open_zarr(generation_zarr_path)["generation_mw"].sel(
-        location_id="location_0", time_utc=valid_times
+        location_id="location_0", time_utc=expected_valid_times
     )
     np.testing.assert_allclose(sample["target"], national_generation.values)
 
@@ -33,10 +34,7 @@ def test_presaveddataset(presaved_samples_dir):
     dataset = PresavedDataset(sample_dir=f"{presaved_samples_dir}/train")
     sample = dataset[0]
 
-    expected_keys = set(
-        [
-            "pvnet_outputs", "target", "valid_times", "relative_capacity",
-            "azimuth", "elevation",
-        ]
-    )
+    expected_keys = {
+        "pvnet_outputs", "target", "valid_times", "relative_capacity", "azimuth", "elevation",
+    }
     assert set(sample.keys())==expected_keys

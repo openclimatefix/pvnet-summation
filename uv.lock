@@ -2089,7 +2089,8 @@ wheels = [
 
 [[package]]
 name = "pvnet"
-source = { editable = "../pvnet-dev" }
+version = "5.3.27.post15+git.68655234"
+source = { git = "https://github.com/openclimatefix/pvnet?branch=reparameterise#68655234083773d0ad4e1500723254b4420a14f7" }
 dependencies = [
     { name = "huggingface-hub" },
     { name = "hydra-core" },
@@ -2098,36 +2099,6 @@ dependencies = [
     { name = "pyyaml" },
     { name = "safetensors" },
     { name = "torch" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "huggingface-hub" },
-    { name = "hydra-core" },
-    { name = "jinja2", marker = "extra == 'train'" },
-    { name = "lightning", marker = "extra == 'train'" },
-    { name = "matplotlib", marker = "extra == 'train'" },
-    { name = "numpy", marker = "extra == 'train'" },
-    { name = "ocf-data-sampler", git = "https://github.com/openclimatefix/ocf-data-sampler?branch=dev_feb2026_speedups" },
-    { name = "omegaconf" },
-    { name = "pandas", marker = "extra == 'train'" },
-    { name = "pyyaml" },
-    { name = "rich", marker = "extra == 'train'" },
-    { name = "safetensors" },
-    { name = "torch", specifier = ">=2.0.0" },
-    { name = "typer", marker = "extra == 'train'" },
-    { name = "wandb", marker = "extra == 'train'" },
-]
-provides-extras = ["train"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "mypy" },
-    { name = "pvnet", extras = ["train"] },
-    { name = "pytest" },
-    { name = "pytest-cov" },
-    { name = "ruff" },
-    { name = "xarray" },
 ]
 
 [[package]]
@@ -2176,7 +2147,7 @@ requires-dist = [
     { name = "ocf-data-sampler", git = "https://github.com/openclimatefix/ocf-data-sampler?branch=dev_feb2026_speedups" },
     { name = "omegaconf" },
     { name = "pandas", marker = "extra == 'train'" },
-    { name = "pvnet", editable = "../pvnet-dev" },
+    { name = "pvnet", git = "https://github.com/openclimatefix/pvnet?branch=reparameterise" },
     { name = "pyyaml" },
     { name = "rich", marker = "extra == 'train'" },
     { name = "safetensors" },

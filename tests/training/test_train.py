@@ -175,7 +175,6 @@ def test_train(
             "train_period": None,
             "val_period": None,
             "seed": "${seed}",
-            "dataset_pickle_dir": None,
         },
         "model": build_model_cfg(),
         "logger": logger_cfg,

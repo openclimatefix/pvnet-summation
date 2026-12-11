@@ -4,10 +4,9 @@ from typing import Required, TypedDict
 
 import numpy as np
 import torch
-from ocf_data_sampler.datasets import TensorBatch
 
 
-class BaseSumSample[TArray](TypedDict, total=False):
+class SumBaseSample[TArray](TypedDict, total=False):
     """Fields shared by summation samples and batches.
 
     Shapes describe one sample; collation adds a leading batch dimension.
@@ -24,15 +23,12 @@ class BaseSumSample[TArray](TypedDict, total=False):
     target: TArray
 
 
-class SumTensorBatch(BaseSumSample[torch.Tensor], total=False):
+class SumNumpySample(SumBaseSample[np.ndarray], total=False):
+    """One sample's summation inputs, before collation and without the PVNet predictions."""
+
+
+class SumTensorBatch(SumBaseSample[torch.Tensor], total=False):
     """A batch of samples with the PVNet predictions, as taken by the summation model."""
 
     # (location, time, quantile)
     pvnet_outputs: Required[torch.Tensor]
-
-
-class SumNumpySample(BaseSumSample[np.ndarray], total=False):
-    """One summation sample with the PVNet inputs, before PVNet has been run."""
-
-    # Collated PVNet batch with one row per location
-    pvnet_inputs: Required[TensorBatch]

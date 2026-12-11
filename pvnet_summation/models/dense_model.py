@@ -1,6 +1,5 @@
 """Simple model which only uses outputs of PVNet for all locations"""
 
-import numpy as np
 import torch
 import torch.nn.functional as F
 from torch import nn
@@ -39,7 +38,9 @@ class DenseModel(BaseModel):
         self.predict_difference_from_sum = predict_difference_from_sum
 
         self.model = output_network(
-            in_features=np.prod(self.input_shape),
+            in_features=(
+                self.num_input_locations * self.output_sequence_length * len(self.input_quantiles)
+            ),
             out_features=self.num_output_features,
         )
 
