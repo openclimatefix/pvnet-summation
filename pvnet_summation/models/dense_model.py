@@ -26,6 +26,16 @@ class DenseModel(BaseModel):
     ):
         """Neural network architecture based on naive dense layers
 
+        Args:
+            num_input_locations: The number of PVNet locations
+            input_quantiles: The quantiles which PVNet predicts
+            output_sequence_length: Number of time steps in the forecast
+            output_quantiles: The quantiles to predict, in ascending order
+            output_network: A partially instantiated network which maps the flattened PVNet
+                outputs to the forecast. It is called with `in_features` and `out_features`.
+            predict_difference_from_sum: Whether to predict the difference from the
+                capacity-weighted sum of the PVNet median predictions, rather than the forecast
+                directly
         """
 
         super().__init__(

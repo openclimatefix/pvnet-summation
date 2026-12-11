@@ -72,7 +72,7 @@ Make sure to update the following config files before training your model:
 3. In `configs/model/default.yaml`:
     - Update the hyperparameters and structure of the summation model
 4. In `configs/trainer/default.yaml`:
-    - Set `accelerator: 0` if running on a system without a supported GPU
+    - Set `accelerator: cpu` if running on a system without a supported GPU
 
 
 Assuming you have updated the configs, you should now be able to run:

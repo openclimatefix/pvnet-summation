@@ -1,4 +1,4 @@
-"""Pytorch lightning module for training PVNet models"""
+"""Pytorch lightning module for training summation models"""
 
 import lightning.pytorch as pl
 import matplotlib.pyplot as plt
@@ -19,17 +19,17 @@ from pvnet_summation.types import SumTensorBatch
 
 
 class PVNetSummationLightningModule(pl.LightningModule):
-    """Lightning module for training PVNet models"""
+    """Lightning module for training summation models"""
 
     def __init__(
         self,
         model: BaseModel,
         optimizer: AbstractOptimizer,
     ):
-        """Lightning module for training PVNet models
+        """Lightning module for training summation models
 
         Args:
-            model: The PVNet model
+            model: The summation model
             optimizer: Optimizer
         """
         super().__init__()

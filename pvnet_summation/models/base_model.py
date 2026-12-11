@@ -1,4 +1,4 @@
-"""Base model for all PVNet submodels"""
+"""Base model for all summation models"""
 import logging
 import os
 import shutil

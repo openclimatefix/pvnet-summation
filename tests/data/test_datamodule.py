@@ -7,7 +7,7 @@ from pvnet_summation.data.datamodule import PresavedDataset, SummationDataset
 
 def test_summationdataset(data_config_path, national_location_csv_path, generation_zarr_path):
     dataset = SummationDataset(PVNetConcurrentDataset(data_config_path), national_location_csv_path)
-    _, sample = dataset[0]
+    pvnet_inputs, sample = dataset[0]
 
     expected_keys = {"target", "valid_times", "relative_capacity", "azimuth", "elevation"}
     assert set(sample.keys())==expected_keys
@@ -23,11 +23,20 @@ def test_summationdataset(data_config_path, national_location_csv_path, generati
     # There are 317 PVNet locations and 16 target times
     assert sample["relative_capacity"].shape == (317, 16)
 
-    # The national capacity is 1 MW, so the target is the national generation
-    national_generation = xr.open_zarr(generation_zarr_path)["generation_mw"].sel(
-        location_id="location_0", time_utc=expected_valid_times
+    ds_gen = xr.open_zarr(generation_zarr_path).sel(time_utc=expected_valid_times)
+    ds_national = ds_gen.sel(location_id="location_0")
+    ds_locations = ds_gen.sel(location_id=pvnet_inputs["location_id"])
+
+    # Each PVNet location's capacity relative to the national capacity at the same time
+    expected_relative_capacity = ds_locations["capacity_mwp"] / ds_national["capacity_mwp"]
+    np.testing.assert_allclose(
+        sample["relative_capacity"],
+        expected_relative_capacity.transpose("location_id", "time_utc").values,
+        rtol=1e-6,
     )
-    np.testing.assert_allclose(sample["target"], national_generation.values)
+
+    expected_target = ds_national["generation_mw"] / ds_national["capacity_mwp"]
+    np.testing.assert_allclose(sample["target"], expected_target.values, rtol=1e-6)
 
 
 def test_presaveddataset(presaved_samples_dir):

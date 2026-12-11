@@ -177,7 +177,10 @@ def generation_zarr_path(session_tmp_path) -> str:
     times = pd.date_range("2023-01-01 00:00", "2023-01-02 00:00", freq="30min")
     location_ids = [NATIONAL_LOCATION_ID, *PVNET_LOCATION_IDS]
 
-    capacity = np.ones((len(times), len(location_ids)))
+    # Capacities vary by location and time so that normalisation mistakes are detectable
+    capacity = (
+        (1 + np.arange(len(times)) / len(times))[:, None] * (1 + np.arange(len(location_ids)))
+    )
     generation = np.random.uniform(0, 200, (len(times), len(location_ids))).astype(np.float32)
 
     ds_uk = xr.Dataset(

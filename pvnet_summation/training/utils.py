@@ -34,6 +34,8 @@ def maybe_apply_debug_mode(config: DictConfig) -> None:
             config.datamodule.pin_memory = False
         if config.datamodule.get("num_workers"):
             config.datamodule.num_workers = 0
+        if config.datamodule.get("persistent_workers"):
+            config.datamodule.persistent_workers = False
         if config.datamodule.get("prefetch_factor"):
             config.datamodule.prefetch_factor = None
 

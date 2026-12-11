@@ -1,16 +1,16 @@
 # list the filepaths to data sources required by PVNet to make regional predictions
 data_source_paths:
-    generation: PLACESHOLDER.zarr
+    generation: PLACEHOLDER.zarr
     satellite: 
-        - PLACESHOLDER_PART1.zarr
-        - PLACESHOLDER_PART2.zarr
+        - PLACEHOLDER_PART1.zarr
+        - PLACEHOLDER_PART2.zarr
     # The NWP data needed to be listed by provider
     nwp:
-        mo_ukv: PLACESHOLDER.zarr
+        mo_ukv: PLACEHOLDER.zarr
         ecmwf_ifs:
-            - PLACESHOLDER_PART1.zarr
-            - PLACESHOLDER_PART2.zarr
-        ocf_cloudcasting: PLACESHOLDER.zarr
+            - PLACEHOLDER_PART1.zarr
+            - PLACEHOLDER_PART2.zarr
+        ocf_cloudcasting: PLACEHOLDER.zarr
 
 # A locations CSV containing only the national location. Its generation must be in the generation
 # data above, and its coordinates are used for the solar position
