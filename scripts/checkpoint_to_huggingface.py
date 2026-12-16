@@ -1,7 +1,7 @@
 """Command line tool to push locally save model checkpoints to huggingface
 
 To use this script, you will need to write a custom model card. You can copy and fill out
-`pvnet/model_cards/empty_model_card_template.md` to get you started.
+`pvnet_summation/model_cards/empty_model_card_template.md` to get you started.
 
 These model cards should not be added to and version controlled in the repo since they are specific
 to each user.
@@ -12,7 +12,7 @@ Then run using:
 python checkpoint_to_huggingface.py "path/to/model/checkpoints" \
     --huggingface-repo="openclimatefix/pvnet_summation" \
     --wandb-repo="openclimatefix/pvnet_uk_summation" \
-    --card-template-path="pvnet_summation/models/model_cards/my_custom_model_card.md" \
+    --card-template-path="pvnet_summation/model_cards/my_custom_model_card.md" \
     --local-path="~/tmp/this_model" \
     --no-push-to-hub
 ```
@@ -76,7 +76,8 @@ def push_to_huggingface(
     (
         model, 
         model_config, 
-        datamodule_config_path, 
+        datamodule_config_path,
+        national_location_path,
         experiment_config_path,
     ) = get_model_from_checkpoints(checkpoint_dir_path, val_best)
 
@@ -91,6 +92,7 @@ def push_to_huggingface(
         save_directory=model_output_dir,
         model_config=model_config,
         datamodule_config_path=datamodule_config_path,
+        national_location_path=national_location_path,
         experiment_config_path=experiment_config_path,
         wandb_repo=wandb_repo,
         wandb_id=wandb_id,

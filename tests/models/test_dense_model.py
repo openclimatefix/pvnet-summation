@@ -1,38 +1,17 @@
-import pytest
-
-from pvnet_summation.models.dense_model import DenseModel
-
-
-@pytest.fixture()
-def quantile_model(model_kwargs):
-    return DenseModel(output_quantiles=[0.1, 0.5, 0.9], **model_kwargs)
+import torch
+import torch.nn.functional as F
 
 
 def test_model_forward(model, batch):
-    y = model.forward(batch)
+    y_quantiles = model(batch)
 
-    # batch size=2, forecast_len=16
-    assert tuple(y.shape) == (2, 16), y.shape
-
-
-def test_model_backward(model, batch):
-
-    y = model(batch)
-
-    # Backwards on sum drives sum to zero
-    y.sum().backward()
-
-
-def test_quantile_model_forward(quantile_model, batch):
-    y_quantiles = quantile_model(batch)
-
-    # batch size=2, forecast_len=16, num_quantiles=3
+    # batch size=2, output_sequence_length=16, num_quantiles=3
     assert tuple(y_quantiles.shape) == (2, 16, 3), y_quantiles.shape
 
 
-def test_quantile_model_backward(quantile_model, batch):
-
-    y_quantiles = quantile_model(batch)
-
-    # Backwards on sum drives sum to zero
-    y_quantiles.sum().backward()
+def test_model_backward(model, batch):
+    y_hat = model(batch)
+    # Calculate a loss and backward to check gradients flow through the model
+    loss = F.l1_loss(y_hat, torch.zeros_like(y_hat))
+    loss.backward()
+    assert all(p.grad is not None for p in model.parameters())

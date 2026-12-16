@@ -5,50 +5,6 @@ from abc import ABC, abstractmethod
 
 import torch
 from torch.nn import Module
-from torch.nn.parameter import Parameter
-
-
-def find_submodule_parameters(model: Module, search_modules: list[Module]) -> list[Parameter]:
-    """Finds all parameters within given submodule types
-
-    Args:
-        model: torch Module to search through
-        search_modules: List of submodule types to search for
-    """
-    if isinstance(model, search_modules):
-        return model.parameters()
-
-    children = list(model.children())
-    if len(children) == 0:
-        return []
-    else:
-        params = []
-        for c in children:
-            params += find_submodule_parameters(c, search_modules)
-        return params
-
-
-def find_other_than_submodule_parameters(
-    model: Module, 
-    ignore_modules: list[Module],
-) -> list[Parameter]:
-    """Finds all parameters not with given submodule types
-
-    Args:
-        model: torch Module to search through
-        ignore_modules: List of submodule types to ignore
-    """
-    if isinstance(model, ignore_modules):
-        return []
-
-    children = list(model.children())
-    if len(children) == 0:
-        return model.parameters()
-    else:
-        params = []
-        for c in children:
-            params += find_other_than_submodule_parameters(c, ignore_modules)
-        return params
 
 
 class AbstractOptimizer(ABC):
@@ -65,7 +21,7 @@ class AbstractOptimizer(ABC):
     """
 
     @abstractmethod
-    def __call__(self):
+    def __call__(self, model: Module):
         """Abstract call"""
 
 
@@ -96,53 +52,6 @@ class AdamW(AbstractOptimizer):
 
 
 
-class EmbAdamWReduceLROnPlateau(AbstractOptimizer):
-    """AdamW optimizer and reduce on plateau scheduler"""
-
-    def __init__(
-        self, 
-        lr: float = 0.0005, 
-        weight_decay: float = 0.01, 
-        patience: int = 3, 
-        factor: float = 0.5, 
-        threshold: float = 2e-4, 
-        **opt_kwargs,
-    ):
-        """AdamW optimizer and reduce on plateau scheduler"""
-        self.lr = lr
-        self.weight_decay = weight_decay
-        self.patience = patience
-        self.factor = factor
-        self.threshold = threshold
-        self.opt_kwargs = opt_kwargs
-
-    def __call__(self, model):
-        """Return optimizer"""
-
-        search_modules = (torch.nn.Embedding,)
-
-        no_decay = find_submodule_parameters(model, search_modules)
-        decay = find_other_than_submodule_parameters(model, search_modules)
-
-        optim_groups = [
-            {"params": decay, "weight_decay": self.weight_decay},
-            {"params": no_decay, "weight_decay": 0.0},
-        ]
-        opt = torch.optim.AdamW(optim_groups, lr=self.lr, **self.opt_kwargs)
-
-        sch = torch.optim.lr_scheduler.ReduceLROnPlateau(
-            opt,
-            factor=self.factor,
-            patience=self.patience,
-            threshold=self.threshold,
-        )
-        sch = {
-            "scheduler": sch,
-            "monitor": "quantile_loss/val" if model.use_quantile_regression else "MAE/val",
-        }
-        return [opt], [sch]
-
-
 class AdamWReduceLROnPlateau(AbstractOptimizer):
     """AdamW optimizer and reduce on plateau scheduler"""
 
@@ -152,7 +61,6 @@ class AdamWReduceLROnPlateau(AbstractOptimizer):
         patience: int = 3, 
         factor: float = 0.5, 
         threshold: float = 2e-4, 
-        step_freq=None, 
         **opt_kwargs,
     ):
         """AdamW optimizer and reduce on plateau scheduler"""
@@ -160,7 +68,6 @@ class AdamWReduceLROnPlateau(AbstractOptimizer):
         self.patience = patience
         self.factor = factor
         self.threshold = threshold
-        self.step_freq = step_freq
         self.opt_kwargs = opt_kwargs
 
     def _call_multi(self, model):
@@ -181,27 +88,21 @@ class AdamWReduceLROnPlateau(AbstractOptimizer):
 
         remaining_params = [p for k, p in remaining_params.items()]
         group_args += [{"params": remaining_params}]
-
-        opt = torch.optim.AdamW(
-            group_args, 
-            lr=self.lr["default"] if model.lr is None else model.lr, 
-            **self.opt_kwargs,
+        opt = torch.optim.AdamW(group_args, lr=self.lr["default"], **self.opt_kwargs)
+        sch = torch.optim.lr_scheduler.ReduceLROnPlateau(
+            opt,
+            factor=self.factor,
+            patience=self.patience,
+            threshold=self.threshold,
         )
-        sch = {
-            "scheduler": torch.optim.lr_scheduler.ReduceLROnPlateau(
-                opt,
-                factor=self.factor,
-                patience=self.patience,
-                threshold=self.threshold,
-            ),
-            "monitor": "quantile_loss/val" if model.use_quantile_regression else "MAE/val",
+        return {
+            "optimizer": opt,
+            "lr_scheduler": {"scheduler": sch, "monitor": "quantile_loss/val"},
         }
-
-        return [opt], [sch]
 
     def __call__(self, model):
         """Return optimizer"""
-        if not isinstance(self.lr, float):
+        if isinstance(self.lr, dict):
             return self._call_multi(model)
         else:
             opt = torch.optim.AdamW(model.parameters(), lr=self.lr, **self.opt_kwargs)
@@ -211,8 +112,7 @@ class AdamWReduceLROnPlateau(AbstractOptimizer):
                 patience=self.patience,
                 threshold=self.threshold,
             )
-            sch = {
-                "scheduler": sch,
-                "monitor": "quantile_loss/val" if model.use_quantile_regression else "MAE/val",
+            return {
+                "optimizer": opt,
+                "lr_scheduler": {"scheduler": sch, "monitor": "quantile_loss/val"},
             }
-            return [opt], [sch]

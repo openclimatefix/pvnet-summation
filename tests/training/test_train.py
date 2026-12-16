@@ -7,10 +7,21 @@ import hydra
 import pytest
 import yaml
 from omegaconf import DictConfig
-from pvnet.utils import DATA_CONFIG_NAME, MODEL_CONFIG_NAME, PYTORCH_WEIGHTS_NAME
+from pvnet.utils import (
+    DATA_CONFIG_NAME,
+    LOCATIONS_NAME,
+    PYTORCH_WEIGHTS_NAME,
+)
+from pvnet.utils import MODEL_CONFIG_NAME as PVNET_MODEL_CONFIG_NAME
 from safetensors.torch import save_file
 
 from pvnet_summation.training.train import train as pvnetsummation_train
+from pvnet_summation.utils import (
+    DATAMODULE_CONFIG_NAME,
+    FULL_CONFIG_NAME,
+    MODEL_CONFIG_NAME,
+    NATIONAL_LOCATION_NAME,
+)
 
 
 @pytest.fixture()
@@ -74,12 +85,12 @@ def ckpt_cfg(wandb_save_dir: str) -> dict:
 
 
 @pytest.fixture()
-def pvnet_model_dir(tmp_path, pvnet_model_config, data_config_path) -> str:
+def pvnet_model_dir(tmp_path, pvnet_model_config, data_config_path, locations_csv_path) -> str:
     """Save a locally built PVNet model to a directory in the layout used on HuggingFace.
 
     Passing this directory as the `model_id` makes PVNet load the model and data config from it
-    rather than downloading from HuggingFace. `create_pvnet_model_config` then overwrites the zarr
-    paths in the data config using `data_source_paths`.
+    rather than downloading from HuggingFace. `create_pvnet_data_config` then overwrites the zarr
+    paths in the data config using `data_source_paths`, and points it at the saved locations CSV.
     """
     model_dir = tmp_path / "pvnet_model"
     model_dir.mkdir()
@@ -87,10 +98,11 @@ def pvnet_model_dir(tmp_path, pvnet_model_config, data_config_path) -> str:
     pvnet_model = hydra.utils.instantiate(pvnet_model_config)
     save_file(pvnet_model.state_dict(), model_dir / PYTORCH_WEIGHTS_NAME)
 
-    with open(model_dir / MODEL_CONFIG_NAME, "w") as f:
+    with open(model_dir / PVNET_MODEL_CONFIG_NAME, "w") as f:
         yaml.safe_dump(pvnet_model_config, f)
 
     shutil.copy(data_config_path, model_dir / DATA_CONFIG_NAME)
+    shutil.copy(locations_csv_path, model_dir / LOCATIONS_NAME)
 
     return str(model_dir)
 
@@ -107,11 +119,11 @@ def build_model_cfg() -> dict:
             "_target_": "pvnet_summation.models.dense_model.DenseModel",
             "output_quantiles": [0.1, 0.5, 0.9],
             "output_network": {
-                "_target_": "pvnet.models.late_fusion.linear_networks.networks.ResFCNet",
+                "_target_": "pvnet.models.late_fusion.output_networks.ResidualLinearNetwork",
                 "_partial_": True,
                 "fc_hidden_features": 32,
                 "n_res_blocks": 1,
-                "res_block_layers": 2,
+                "n_res_block_layers": 2,
                 "dropout_frac": 0.1,
             },
             "predict_difference_from_sum": True,
@@ -130,6 +142,7 @@ def test_train(
     ukv_zarr_path,
     ecmwf_zarr_path,
     generation_zarr_path,
+    national_location_csv_path,
     trainer_cfg_cpu,
     logger_cfg,
     ckpt_cfg,
@@ -144,10 +157,11 @@ def test_train(
                 "generation": str(generation_zarr_path),
                 "satellite": str(sat_zarr_path),
                 "nwp": {
-                    "ukv": str(ukv_zarr_path),
-                    "ecmwf": str(ecmwf_zarr_path),
+                    "mo_ukv": str(ukv_zarr_path),
+                    "ecmwf_ifs": str(ecmwf_zarr_path),
                 },
             },
+            "national_location_csv_path": str(national_location_csv_path),
             "batch_size": 2,
             "num_workers": 0,
             "prefetch_factor": None,
@@ -161,7 +175,6 @@ def test_train(
             "train_period": None,
             "val_period": None,
             "seed": "${seed}",
-            "dataset_pickle_dir": None,
         },
         "model": build_model_cfg(),
         "logger": logger_cfg,
@@ -182,3 +195,13 @@ def test_train(
     assert len(ckpt_paths) == 1, (
         f"expected one checkpoint called last.ckpt at end of epoch, got {ckpt_paths}"
     )
+
+    # Check that the configs and national location needed to publish the model are saved with it
+    save_dir = ckpt_paths[0].parent
+    for filename in [
+        MODEL_CONFIG_NAME,
+        DATAMODULE_CONFIG_NAME,
+        NATIONAL_LOCATION_NAME,
+        FULL_CONFIG_NAME,
+    ]:
+        assert (save_dir / filename).is_file(), f"{filename} was not saved"

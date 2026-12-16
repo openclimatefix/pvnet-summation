@@ -1,2 +1,2 @@
 """Data module"""
-from .datamodule import PresavedDataModule, StreamedDataModule
+from .sample import build_sum_inputs

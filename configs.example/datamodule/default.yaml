@@ -1,16 +1,20 @@
 # list the filepaths to data sources required by PVNet to make regional predictions
 data_source_paths:
-    generation: PLACESHOLDER.zarr
+    generation: PLACEHOLDER.zarr
     satellite: 
-        - PLACESHOLDER_PART1.zarr
-        - PLACESHOLDER_PART2.zarr
+        - PLACEHOLDER_PART1.zarr
+        - PLACEHOLDER_PART2.zarr
     # The NWP data needed to be listed by provider
     nwp:
-        ukv: PLACESHOLDER.zarr
-        ecmwf:
-            - PLACESHOLDER_PART1.zarr
-            - PLACESHOLDER_PART2.zarr
-        cloudcasting: PLACESHOLDER.zarr
+        mo_ukv: PLACEHOLDER.zarr
+        ecmwf_ifs:
+            - PLACEHOLDER_PART1.zarr
+            - PLACEHOLDER_PART2.zarr
+        ocf_cloudcasting: PLACEHOLDER.zarr
+
+# A locations CSV containing only the national location. Its generation must be in the generation
+# data above, and its coordinates are used for the solar position
+national_location_csv_path: PLACEHOLDER.csv
 
 batch_size: 32
 num_workers: 20
@@ -31,6 +35,3 @@ val_period:
     - ['2022-01-01', '2022-12-31']
 
 seed: "${seed}"
-
-# Setting the dataset pickle dir will speed up initiation of multiple workers
-dataset_pickle_dir: null

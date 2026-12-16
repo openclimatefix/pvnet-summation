@@ -1,242 +1,93 @@
-"""Pytorch lightning datamodules for loading pre-saved samples and predictions."""
+"""Datasets and datamodules for creating summation samples and loading pre-saved ones."""
 
-import os
 from glob import glob
-from typing import TypeAlias
 
 import numpy as np
-import pandas as pd
 import torch
 from lightning.pytorch import LightningDataModule
-from ocf_data_sampler.load.generation import open_generation
-from ocf_data_sampler.numpy_sample.common_types import NumpyBatch
-from ocf_data_sampler.numpy_sample.sun_position import calculate_azimuth_and_elevation
-from ocf_data_sampler.torch_datasets.pvnet_dataset import PVNetConcurrentDataset
-from ocf_data_sampler.utils import minutes
-from torch.utils.data import DataLoader, Dataset, Subset, default_collate
-from typing_extensions import override
+from ocf_data_sampler.datasets import PVNetConcurrentDataset, TensorBatch
+from ocf_data_sampler.load import open_generation, open_locations
+from torch.utils.data import DataLoader, Dataset, default_collate
 
-SumNumpySample: TypeAlias = dict[str, np.ndarray | NumpyBatch]
-SumTensorBatch: TypeAlias = dict[str, torch.Tensor]
+from pvnet_summation.data.sample import build_sum_inputs
+from pvnet_summation.types import SumNumpySample
 
 
-def construct_sample(
-    pvnet_inputs: NumpyBatch,
-    valid_times: pd.DatetimeIndex,
-    relative_capacities: np.ndarray,
-    target: np.ndarray | None,
-    longitude: float,
-    latitude: float,
-    last_outturn: float | None = None,
-) -> SumNumpySample:
-    """Construct an input sample for the summation model
+class SummationDataset(Dataset[tuple[TensorBatch, SumNumpySample]]):
+    """A torch dataset for creating concurrent PVNet inputs and national targets.
 
-    Args:
-        pvnet_inputs: The PVNet batch for all locations
-        valid_times: An array of valid-times for the forecast
-        relative_capacities: Array of capacities of all locations normalised by the total capacity
-        target: The target national outturn. This is only needed during training.
-        longitude: The longitude of the national centroid
-        latitude: The latitude of the national centroid
-        last_outturn: The previous national outturn. This is only needed during training.
-
+    Each sample is a pair of the PVNet inputs and the summation inputs with the target.
     """
-
-    azimuth, elevation = calculate_azimuth_and_elevation(valid_times, longitude, latitude)
-
-    sample = {
-        # NumpyBatch object with batch size = num_locations
-        "pvnet_inputs": pvnet_inputs,
-        # Shape: [time]
-        "valid_times": valid_times.values.astype(int),
-        # Shape: [num_locations]
-        "relative_capacity": relative_capacities,
-        # Shape: [time]
-        "azimuth": azimuth.astype(np.float32) / 360,
-        # Shape: [time]
-        "elevation": elevation.astype(np.float32) / 180 + 0.5,
-    }
-
-    if target is not None:
-        # Shape: [time]
-        sample["target"] = target
-    if last_outturn is not None:
-        # Shape: scalar
-        sample["last_outturn"] = last_outturn
-    return sample
-
-
-class StreamedDataset(PVNetConcurrentDataset):
-    """A torch dataset for creating concurrent PVNet inputs and national targets."""
 
     def __init__(
         self,
-        config_filename: str,
-        time_periods: list[tuple[str | None, str | None]] | None = None,
+        pvnet_dataset: PVNetConcurrentDataset,
+        national_location_csv_path: str,
     ) -> None:
         """A torch dataset for creating concurrent PVNet inputs and national targets.
 
         Args:
-            config_filename: Path to the configuration file
-            time_periods: List of (start, end) time period tuples to filter init-times
+            pvnet_dataset: The concurrent PVNet dataset. Its generation data must also contain the
+                national location.
+            national_location_csv_path: Path to a locations CSV containing only the national
+                location. Its coordinates are used for the solar position.
         """
-        super().__init__(config_filename, time_periods=time_periods)
+        self.pvnet_dataset = pvnet_dataset
 
-        self.national_data = (
-            open_generation(
-                zarr_path=self.config.input_data.generation.zarr_path,
+        df_national = open_locations(national_location_csv_path)
+        if len(df_national) != 1:
+            raise ValueError(
+                f"The national locations CSV must contain exactly one location, found "
+                f"{len(df_national)}"
             )
-            .sel(location_id=0)
-            .compute()
+        self.national_location_id = df_national["location_id"].item()
+        self.longitude = df_national["longitude"].item()
+        self.latitude = df_national["latitude"].item()
+
+        if self.national_location_id in {loc.id for loc in pvnet_dataset.locations}:
+            raise ValueError(
+                f"The national location '{self.national_location_id}' must not be one of the "
+                "PVNet locations"
+            )
+
+        generation_config = pvnet_dataset.config.generation
+        if generation_config is None or generation_config.target is None:
+            raise ValueError("The PVNet data config must include a generation target window")
+
+        # The national generation and capacity are assumed to be valid at every sampled valid time
+        self.national_data = (
+            open_generation(generation_config.zarr_path)
+            .sel(location_id=self.national_location_id)
+            .astype(np.float32)
         )
 
-        self.longitude = self.national_data.longitude.item()
-        self.latitude = self.national_data.latitude.item()
+    def __len__(self) -> int:
+        return len(self.pvnet_dataset)
 
-    def _get_sample(self, t0: pd.Timestamp) -> SumNumpySample:
-        """Generate a concurrent PVNet sample for given init-time.
+    def __getitem__(self, idx: int) -> tuple[TensorBatch, SumNumpySample]:
+        pvnet_inputs = self.pvnet_dataset[idx]
 
-        Args:
-            t0: init-time for sample
-        """
-
-        # Get the PVNet input batch
-        pvnet_inputs: NumpyBatch = super()._get_sample(t0)
-
-        # Construct an array of valid times for each forecast horizon
-        valid_times = pd.date_range(
-            t0 + minutes(self.config.input_data.generation.time_resolution_minutes),
-            t0 + minutes(self.config.input_data.generation.interval_end_minutes),
-            freq=minutes(self.config.input_data.generation.time_resolution_minutes),
+        # The PVNet target times are the same for all locations
+        valid_times = (
+            pvnet_inputs["generation_target_time_utc"][0].numpy().astype("datetime64[s]")
         )
 
-        # Get the region and national capacities
-        location_capacities = pvnet_inputs["capacity_mwp"]
-        total_capacity = self.national_data.sel(time_utc=t0).capacity_mwp.item()
+        da_national = self.national_data.sel(time_utc=valid_times)
+        national_capacities = da_national.sel(gen_param="capacity_mwp").values
 
-        # Calculate requited inputs for the sample
-        relative_capacities = location_capacities / total_capacity
-        target = self.national_data.sel(time_utc=valid_times).values / total_capacity
-        last_outturn = self.national_data.sel(time_utc=t0).values / total_capacity
+        # Shape: [num_locations, time]
+        location_capacities = pvnet_inputs["generation_target_capacity_mwp"].numpy()
 
-        return construct_sample(
-            pvnet_inputs=pvnet_inputs,
+        target = da_national.sel(gen_param="generation_mw").values / national_capacities
+
+        sum_inputs = build_sum_inputs(
             valid_times=valid_times,
-            relative_capacities=relative_capacities,
-            target=target,
+            location_capacities_mwp=location_capacities,
+            national_capacity_mwp=national_capacities,
             longitude=self.longitude,
             latitude=self.latitude,
-            last_outturn=last_outturn,
         )
-
-    @override
-    def __getitem__(self, idx: int) -> SumNumpySample:
-        return super().__getitem__(idx)
-
-    @override
-    def get_sample(self, t0: pd.Timestamp) -> SumNumpySample:
-        return super().get_sample(t0)
-
-
-class StreamedDataModule(LightningDataModule):
-    """Datamodule for training pvnet_summation."""
-
-    def __init__(
-        self,
-        configuration: str,
-        train_period: list[tuple[str | None, str | None]] | None = None,
-        val_period: list[tuple[str | None, str | None]] | None = None,
-        num_workers: int = 0,
-        prefetch_factor: int | None = None,
-        persistent_workers: bool = False,
-        seed: int | None = None,
-        dataset_pickle_dir: str | None = None,
-    ):
-        """Datamodule for creating concurrent PVNet inputs and national targets.
-
-        Args:
-            configuration: Path to ocf-data-sampler configuration file.
-            train_period: Time period filters for train dataloader as list of (start, end) tuples.
-            val_period: Time period filters for val dataloader as list of (start, end) tuples.
-            num_workers: Number of workers to use in multiprocess batch loading.
-            prefetch_factor: Number of data will be prefetched at the end of each worker process.
-            persistent_workers: If True, the data loader will not shut down the worker processes
-                after a dataset has been consumed once. This allows to maintain the workers Dataset
-                instances alive.
-            seed: Random seed used in shuffling datasets.
-            dataset_pickle_dir: Directory in which the val and train set will be presaved as
-                pickle objects. Setting this speeds up instantiation of multiple workers a lot.
-        """
-        super().__init__()
-        self.configuration = configuration
-        self.train_period = train_period
-        self.val_period = val_period
-        self.seed = seed
-        self.dataset_pickle_dir = dataset_pickle_dir
-
-        self._dataloader_kwargs = {
-            "batch_size": None,
-            "batch_sampler": None,
-            "num_workers": num_workers,
-            "collate_fn": None,
-            "pin_memory": False,
-            "drop_last": False,
-            "timeout": 0,
-            "worker_init_fn": None,
-            "prefetch_factor": prefetch_factor,
-            "persistent_workers": persistent_workers,
-            "multiprocessing_context": "spawn" if num_workers > 0 else None,
-        }
-
-    def setup(self, stage: str | None = None):
-        """Called once to prepare the datasets."""
-
-        # This logic runs only once at the start of training, therefore the val dataset is only
-        # shuffled once
-        if self.dataset_pickle_dir is not None:
-            os.makedirs(self.dataset_pickle_dir, exist_ok=True)
-
-            train_dataset_path = f"{self.dataset_pickle_dir}/train_dataset.pkl"
-            val_dataset_path = f"{self.dataset_pickle_dir}/val_dataset.pkl"
-
-            # For safety, these pickled datasets cannot be overwritten.
-            # See: https://github.com/openclimatefix/pvnet/pull/445
-            for path in [train_dataset_path, val_dataset_path]:
-                if os.path.exists(path):
-                    raise FileExistsError(
-                        f"The pickled dataset path '{path}' already exists. Make sure that "
-                        "this can be safely deleted (i.e. not currently being used by any "
-                        "training run) and delete it manually. Else change the "
-                        "`dataset_pickle_dir` to a different directory."
-                    )
-
-        # Prepare the train dataset
-        self.train_dataset = StreamedDataset(self.configuration, time_periods=self.train_period)
-
-        # Prepare and pre-shuffle the val dataset and set seed for reproducibility
-        val_dataset = StreamedDataset(self.configuration, time_periods=self.val_period)
-        shuffled_indices = np.random.default_rng(seed=self.seed).permutation(len(val_dataset))
-        self.val_dataset = Subset(val_dataset, shuffled_indices)
-
-        if self.dataset_pickle_dir is not None:
-            self.train_dataset.presave_pickle(train_dataset_path)
-            self.train_dataset.presave_pickle(val_dataset_path)
-
-    def teardown(self, stage: str | None = None) -> None:
-        """Clean up the pickled datasets"""
-        if self.dataset_pickle_dir is not None:
-            for filename in ["val_dataset.pkl", "train_dataset.pkl"]:
-                filepath = f"{self.dataset_pickle_dir}/{filename}"
-                if os.path.exists(filepath):
-                    os.remove(filepath)
-
-    def train_dataloader(self, shuffle: bool = False) -> DataLoader:
-        """Construct train dataloader"""
-        return DataLoader(self.train_dataset, shuffle=shuffle, **self._dataloader_kwargs)
-
-    def val_dataloader(self, shuffle: bool = False) -> DataLoader:
-        """Construct val dataloader"""
-        return DataLoader(self.val_dataset, shuffle=shuffle, **self._dataloader_kwargs)
+        return pvnet_inputs, {**sum_inputs, "target": target}
 
 
 class PresavedDataset(Dataset):
@@ -294,15 +145,15 @@ class PresavedDataModule(LightningDataModule):
             "worker_init_fn": None,
             "prefetch_factor": prefetch_factor,
             "persistent_workers": persistent_workers,
-            "multiprocessing_context": "spawn" if num_workers > 0 else None,
+            "multiprocessing_context": "forkserver" if num_workers > 0 else None,
         }
 
-    def train_dataloader(self, shuffle: bool = True) -> DataLoader:
+    def train_dataloader(self) -> DataLoader:
         """Construct train dataloader"""
         dataset = PresavedDataset(f"{self.sample_dir}/train")
-        return DataLoader(dataset, shuffle=shuffle, **self._dataloader_kwargs)
+        return DataLoader(dataset, shuffle=True, **self._dataloader_kwargs)
 
-    def val_dataloader(self, shuffle: bool = False) -> DataLoader:
+    def val_dataloader(self) -> DataLoader:
         """Construct val dataloader"""
         dataset = PresavedDataset(f"{self.sample_dir}/val")
-        return DataLoader(dataset, shuffle=shuffle, **self._dataloader_kwargs)
+        return DataLoader(dataset, shuffle=False, **self._dataloader_kwargs)

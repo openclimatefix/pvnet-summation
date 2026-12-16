@@ -5,7 +5,7 @@
 Do not remove elements like the above surrounded by two curly braces and do not add any more of them. These entries are required by the library and are automaticall infilled when the model is uploaded to huggingface
 -->
 
-<!-- Title - e.g. PVNet-summation -->
+<!-- Title - e.g. pvnet-summation -->
 # TEMPLATE
 
 <!-- Provide a longer summary of what this model is/does. -->
@@ -33,7 +33,7 @@ output predictions from PVNet - see the PVNet model for its inputs
 ### Preprocessing
 
 <!-- eg.
-Data is prepared with the `ocf_data_sampler/torch_datasets/datasets/pvnet_uk` Dataset [2].
+Data is prepared with the `ocf_data_sampler.datasets.PVNetConcurrentDataset` Dataset [2].
 -->
 
 ## Results
@@ -55,6 +55,7 @@ This model was trained using the following Open Climate Fix packages:
 
 - [1] https://github.com/openclimatefix/pvnet-summation
 - [2] https://github.com/openclimatefix/ocf-data-sampler
+- [3] https://github.com/openclimatefix/PVNet
 
 <!-- Especially do not change the two lines below -->
 The versions of these packages can be found below:

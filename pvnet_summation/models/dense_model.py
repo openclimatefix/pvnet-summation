@@ -1,12 +1,11 @@
 """Simple model which only uses outputs of PVNet for all locations"""
 
-import numpy as np
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-from pvnet_summation.data.datamodule import SumTensorBatch
 from pvnet_summation.models.base_model import BaseModel
+from pvnet_summation.types import SumTensorBatch
 
 
 class DenseModel(BaseModel):
@@ -17,32 +16,41 @@ class DenseModel(BaseModel):
 
     def __init__(
         self,
-        output_quantiles: list[float] | None,
+        *,
         num_input_locations: int,
-        input_quantiles: list[float] | None,
-        history_minutes: int,
-        forecast_minutes: int,
-        interval_minutes: int,
+        input_quantiles: list[float],
+        output_sequence_length: int,
+        output_quantiles: list[float],
         output_network: torch.nn.Module,        
         predict_difference_from_sum: bool = False,
     ):
         """Neural network architecture based on naive dense layers
 
+        Args:
+            num_input_locations: The number of PVNet locations
+            input_quantiles: The quantiles which PVNet predicts
+            output_sequence_length: Number of time steps in the forecast
+            output_quantiles: The quantiles to predict, in ascending order
+            output_network: A partially instantiated network which maps the flattened PVNet
+                outputs to the forecast. It is called with `in_features` and `out_features`.
+            predict_difference_from_sum: Whether to predict the difference from the
+                capacity-weighted sum of the PVNet median predictions, rather than the forecast
+                directly
         """
 
         super().__init__(
-            output_quantiles, 
-            num_input_locations,
-            input_quantiles,
-            history_minutes,
-            forecast_minutes,
-            interval_minutes,
+            num_input_locations=num_input_locations,
+            input_quantiles=input_quantiles,
+            output_sequence_length=output_sequence_length,
+            output_quantiles=output_quantiles,
         )
 
         self.predict_difference_from_sum = predict_difference_from_sum
 
         self.model = output_network(
-            in_features=np.prod(self.input_shape),
+            in_features=(
+                self.num_input_locations * self.output_sequence_length * len(self.input_quantiles)
+            ),
             out_features=self.num_output_features,
         )
 
@@ -60,16 +68,11 @@ class DenseModel(BaseModel):
         x_in = torch.flatten(x["pvnet_outputs"], start_dim=1)
         out = self.model(x_in)
 
-        if self.use_quantile_regression:
-            # Shape: [batch_size, seq_length * num_quantiles]
-            out = out.reshape(out.shape[0], self.forecast_len, len(self.output_quantiles))
+        # Shape: [batch_size, seq_length, num_quantiles]
+        out = out.reshape(out.shape[0], self.output_sequence_length, len(self.output_quantiles))
 
         if self.predict_difference_from_sum:
-            loc_sum = self.sum_of_locations(x)
-
-            if self.use_quantile_regression:
-                loc_sum = loc_sum.unsqueeze(-1)
-
+            loc_sum = self.sum_of_locations(x).unsqueeze(-1)
             out = F.leaky_relu(loc_sum + out)
 
         return out

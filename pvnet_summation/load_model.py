@@ -1,7 +1,6 @@
 """Load a model from its checkpoint directory"""
 
 import glob
-import os
 
 import hydra
 import torch
@@ -11,13 +10,14 @@ from pvnet_summation.utils import (
     DATAMODULE_CONFIG_NAME,
     FULL_CONFIG_NAME,
     MODEL_CONFIG_NAME,
+    NATIONAL_LOCATION_NAME,
 )
 
 
 def get_model_from_checkpoints(
     checkpoint_dir_path: str,
     val_best: bool = True,
-) -> tuple[torch.nn.Module, dict, str | None, str | None]:
+) -> tuple[torch.nn.Module, dict, str, str, str]:
     """Load a model from its checkpoint directory
 
     Args:
@@ -29,6 +29,8 @@ def get_model_from_checkpoints(
             model: nn.Module of pretrained model.
             model_config: dict of model config used to train the model.
             datamodule_config: path to datamodule used to create samples e.g train/test split info.
+            national_location_path: path to the locations CSV containing only the national
+                location.
             experiment_configs: path to the full experimental config.
 
     """
@@ -61,14 +63,9 @@ def get_model_from_checkpoints(
     model = lightning_module.model
     model_config = model_config["model"]
 
-    # Check for datamodule config
-    # This only exists if the model was trained with presaved samples
+    # These files are saved alongside the checkpoints during training
     datamodule_config = f"{checkpoint_dir_path}/{DATAMODULE_CONFIG_NAME}"
-    datamodule_config = datamodule_config if os.path.isfile(datamodule_config) else None
-
-    # Check for experiment config
-    # For backwards compatibility - this might not always exist
+    national_location_path = f"{checkpoint_dir_path}/{NATIONAL_LOCATION_NAME}"
     experiment_config = f"{checkpoint_dir_path}/{FULL_CONFIG_NAME}"
-    experiment_config = experiment_config if os.path.isfile(experiment_config) else None
 
-    return model, model_config, datamodule_config, experiment_config
+    return model, model_config, datamodule_config, national_location_path, experiment_config
