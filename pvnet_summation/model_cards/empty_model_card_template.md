@@ -55,6 +55,7 @@ This model was trained using the following Open Climate Fix packages:
 
 - [1] https://github.com/openclimatefix/pvnet-summation
 - [2] https://github.com/openclimatefix/ocf-data-sampler
+- [3] https://github.com/openclimatefix/PVNet
 
 <!-- Especially do not change the two lines below -->
 The versions of these packages can be found below:

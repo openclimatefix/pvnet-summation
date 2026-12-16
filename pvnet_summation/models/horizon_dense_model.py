@@ -30,7 +30,7 @@ class HorizonDenseModel(BaseModel):
         """Neural network architecture based on dense layers applied independently at each horizon.
 
         Args:
-            num_input_locations: The number of input locations (e.g. number of GSPs)
+            num_input_locations: The number of regions which PVNet predicts for.
             input_quantiles: A list of float (0.0, 1.0) quantiles which PVNet predicts for
             output_sequence_length: Number of time steps in the forecast, matching the PVNet
                 generation target
